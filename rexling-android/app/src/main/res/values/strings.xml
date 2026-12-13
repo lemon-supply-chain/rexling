@@ -878,4 +878,61 @@
     <string name="program_resume_reason_launch_unreadable">Rex couldn’t read the launch arguments</string>
     <string name="program_resume_reason_config_incomplete">Rex couldn’t load its configuration</string>
     <string name="program_resume_reason_untrusted">Rex didn’t trust the resume command</string>
+
+    <!-- Home overview, omnisearch, host filter & categorized settings -->
+    <string name="home_back_to_overview">Back to home</string>
+    <string name="home_search_hint">Search hosts, sessions, tabs, or paths…</string>
+    <string name="home_search_action">Search</string>
+    <string name="home_clear_search">Clear search</string>
+    <string name="home_host_filter_title">Filter hosts</string>
+    <string name="home_host_filter_all">All hosts</string>
+    <string name="home_host_filter_online">Online only</string>
+    <string name="home_host_filter_selected">Selected hosts</string>
+    <string name="home_host_filter_choose">Hosts</string>
+    <string name="home_eye_filter">Filter active tabs</string>
+    <string name="home_eye_active_banner">Active &amp; unread</string>
+    <string name="home_open_activity_drawer">Activity</string>
+    <string name="home_reset_filters">Reset filters</string>
+    <string name="home_no_matches">No matching tabs or sessions</string>
+    <string name="home_no_online_hosts">No hosts are currently online</string>
+    <string name="home_no_selected_hosts">No hosts selected</string>
+    <string name="home_no_active_tabs">Nothing is running or waiting right now</string>
+    <string name="home_add_host">Add host</string>
+    <string name="home_scan_qr">Scan QR code</string>
+    <string name="home_welcome_title">Rex in your pocket</string>
+    <string name="home_welcome_subtitle">Connect over LAN, built-in Tailscale, or SSH</string>
+    <string name="home_cached_suffix">cached</string>
+    <string name="home_new_tab">New tab</string>
+    <string name="home_no_tabs">No tabs open</string>
+    <string name="home_loading_tabs">Loading tabs…</string>
+    <string name="home_tap_to_open_session">Open session</string>
+    <string name="home_tailnet_direct">Direct</string>
+    <string name="home_tailnet_peer_relay">Peer relay</string>
+    <string name="home_tailnet_derp_format">DERP · %1$s</string>
+    <string name="home_host_actions">Host options</string>
+    <string name="home_session_actions">Session options</string>
+    <string name="home_state_folded">Collapsed</string>
+    <string name="home_state_expanded">Expanded</string>
+    <plurals name="home_session_count">
+        <item quantity="one">%1$d session</item>
+        <item quantity="other">%1$d sessions</item>
+    </plurals>
+    <plurals name="home_tab_count">
+        <item quantity="one">%1$d tab</item>
+        <item quantity="other">%1$d tabs</item>
+    </plurals>
+    <plurals name="home_forward_count">
+        <item quantity="one">%1$d forward</item>
+        <item quantity="other">%1$d forwards</item>
+    </plurals>
+    <string name="settings_search_hint">Search settings…</string>
+    <string name="settings_no_matches">No matching settings</string>
+    <string name="settings_back_to_root">Back to settings</string>
+    <string name="settings_cat_general">General</string>
+    <string name="settings_cat_hosts">Remote hosts</string>
+    <string name="settings_cat_themes">Color themes</string>
+    <string name="settings_cat_terminal">Terminal &amp; layout</string>
+    <string name="settings_cat_keyboard">Keyboard &amp; shortcuts</string>
+    <string name="settings_state_on">On</string>
+    <string name="settings_state_off">Off</string>
 </resources>

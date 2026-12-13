@@ -76,6 +76,7 @@ class FrostedEffectsPreferenceTest {
                         enabled.value = it
                         calls++
                     },
+                    initialPage = PreferencesPage.TERMINAL,
                 )
             }
         }

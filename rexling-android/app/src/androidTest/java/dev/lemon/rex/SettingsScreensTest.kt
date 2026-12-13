@@ -62,7 +62,8 @@ class SettingsScreensTest {
                 "Preference header must contrast with its background: dark=$isDark luminance=$luminance",
                 if (isDark) luminance > .5f else luminance < .3f,
             )
-            ui.onNodeWithText(appString(R.string.background_alerts))
+            ui.onNodeWithText(appString(R.string.settings_cat_general)).assertIsDisplayed()
+            ui.onNodeWithText(appString(R.string.about_rexling))
                 .performScrollTo()
                 .assertIsDisplayed()
             ui.onNodeWithText("Portside").assertDoesNotExist()
@@ -225,6 +226,7 @@ class SettingsScreensTest {
                     tabLayouts = layouts,
                     tabWidth = TabWidthClass.MEDIUM to 555,
                     onTabLayout = { width, layout -> layouts[width] = layout },
+                    initialPage = PreferencesPage.TERMINAL,
                 )
             }
         }
@@ -352,6 +354,7 @@ class SettingsScreensTest {
                             {},
                             paneLayouts = model.paneLayouts,
                             onPaneLayout = model::changePaneLayout,
+                            initialPage = PreferencesPage.TERMINAL,
                         )
                     }
                 }
@@ -427,6 +430,7 @@ class SettingsScreensTest {
                 )
             }
         }
+        ui.onNodeWithText(appString(R.string.settings_cat_terminal)).performClick()
         ui.onNodeWithText(appString(R.string.compact_header_never))
             .performScrollTo()
             .assertIsSelected()
@@ -442,6 +446,8 @@ class SettingsScreensTest {
                     .assertIsSelected()
                 ui.runOnIdle { assertEquals(next, mode) }
             }
+        ui.onNodeWithContentDescription(appString(R.string.settings_back_to_root)).performClick()
+        ui.onNodeWithText(appString(R.string.settings_cat_keyboard)).performClick()
         ui.onNodeWithText(appString(R.string.ctrl_gesture_hold))
             .performScrollTo()
             .assertIsSelected()
@@ -466,6 +472,7 @@ class SettingsScreensTest {
                     {},
                     toolbarSystemColors = enabled,
                     onToolbarSystemColors = { enabled = it },
+                    initialPage = PreferencesPage.KEYBOARD,
                 )
             }
         }
@@ -586,8 +593,8 @@ class SettingsScreensTest {
                 PreferencesSheet({}, {}, {}, {}, onClose = {})
             }
         }
-        val languageBounds =
-            ui.onNodeWithText(appString(R.string.language))
+        val generalBounds =
+            ui.onNodeWithText(appString(R.string.settings_cat_general))
                 .assertIsDisplayed()
                 .fetchSemanticsNode()
                 .boundsInRoot
@@ -596,7 +603,9 @@ class SettingsScreensTest {
                 .assertIsDisplayed()
                 .fetchSemanticsNode()
                 .boundsInRoot
-        assertTrue(languageBounds.bottom <= appearanceBounds.top)
+        assertTrue(generalBounds.bottom <= appearanceBounds.top)
+        ui.onNodeWithText(appString(R.string.settings_cat_general)).performClick()
+        ui.onNodeWithText(appString(R.string.language)).assertIsDisplayed()
     }
 
     private fun capture(name: String, dark: Boolean) {

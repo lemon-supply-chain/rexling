@@ -1,4 +1,5 @@
 mod activity;
+mod catalog;
 mod engine;
 mod forwards;
 mod mirror;
@@ -335,7 +336,9 @@ pub extern "system" fn Java_dev_lemon_rex_NativeBridge_probeServer(
                     let mut control =
                         rex_core::control::Control::connect(endpoint, None, Default::default())
                             .await?;
-                    let version = control.call("server.version", serde_json::json!({})).await?;
+                    let version = control
+                        .call("server.version", serde_json::json!({}))
+                        .await?;
                     Ok::<_, anyhow::Error>(version)
                 })
                 .await?

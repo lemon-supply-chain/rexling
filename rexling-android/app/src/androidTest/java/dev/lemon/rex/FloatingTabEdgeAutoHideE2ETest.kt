@@ -243,6 +243,7 @@ class FloatingTabEdgeAutoHideE2ETest {
                 .putString("servers", SavedServers.encode(listOf(profile)))
                 .putString("active_server", profile.id)
                 .putStringSet("connected_servers", setOf(profile.id))
+                .putString("initial_route", "PANEL")
                 .putString("current_session:${server.endpoint}", "s1")
                 .putBoolean("floating_tabs", true)
                 .putString(widthClass.key, TabBarLayout(position, TabRailStyle.ICONS).encode())

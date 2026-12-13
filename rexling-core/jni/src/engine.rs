@@ -599,9 +599,11 @@ fn collect_splits(node: &Value, ids: &BTreeSet<&str>, depth: usize, out: &mut Ve
         collect_splits(&split[child], ids, depth + 1, out);
     }
 }
+use crate::catalog::{
+    SummaryTask, missing_terminal, program_candidates, program_directory, program_title,
+};
 type ConnectTask = Pin<Box<dyn Future<Output = Result<Control>>>>;
 type ProgramTask = Pin<Box<dyn Future<Output = Result<Value>>>>;
-type SummaryTask = Pin<Box<dyn Future<Output = Result<Value>>>>;
 // One inactive floating terminal stays live while its tiled pane is viewed.
 // It never owns input, publishes pixels, or delivers clipboard side effects.
 struct RetainedFloating {
@@ -664,8 +666,7 @@ fn program_resume_status(payload: &Value) -> Value {
 #[test]
 fn resume_status_requires_a_trusted_chosen_record_and_drops_command() {
     let ready = json!({"chosen":true,"trusted":true,"program":"claude","command":["claude","--resume","secret"]});
-    let blocked =
-        json!({"chosen":true,"program":"codex","untrusted_reason":"flag_not_listed"});
+    let blocked = json!({"chosen":true,"program":"codex","untrusted_reason":"flag_not_listed"});
     assert_eq!(
         program_resume_status(&json!({"records":[blocked, ready]})),
         json!({"state":"ready","program":"claude","reason":null})
@@ -2484,7 +2485,7 @@ impl Actor {
                     self.pane_catalog = Value::Null;
                     self.publish();
                 } else if self.phase == "connected" && self.pane_catalog_task.is_none() {
-                    self.pane_catalog_task = Some(pane_catalog_task(
+                    self.pane_catalog_task = Some(crate::catalog::scan(
                         self.endpoint.clone().context("no server")?,
                     ));
                     self.publish();
@@ -3225,12 +3226,8 @@ impl Actor {
                 }
             }
             "scroll" => {
-                let lines = (value["bottom"] != true).then(|| {
-                    value["lines"]
-                        .as_i64()
-                        .unwrap_or(0)
-                        .clamp(-100000, 100000) as i32
-                });
+                let lines = (value["bottom"] != true)
+                    .then(|| value["lines"].as_i64().unwrap_or(0).clamp(-100000, 100000) as i32);
                 if value["mirror"] == true {
                     if let Some(block) = self.mirror_scroll_block(&value) {
                         self.mirror.scroll(block, lines)?;
@@ -3731,62 +3728,6 @@ fn preview_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> Previe
         .context("pane preview timed out")?
     })
 }
-// Executable identifiers and a display directory cross JNI; never command arguments or user IDs.
-fn program_candidates(process: &Value, status: &Value, terminal: &Value) -> Value {
-    let foreground = &process["foreground"];
-    let mut names: Vec<String> = Vec::new();
-    let mut add = |value: &Value| {
-        if let Some(name) = value.as_str().filter(|s| !s.is_empty()) {
-            let name: String = name.chars().take(512).collect();
-            if !names.contains(&name) {
-                names.push(name);
-            }
-        }
-    };
-    if foreground["pid"].is_number() && foreground["name"].is_string() {
-        for record in status["records"].as_array().into_iter().flatten() {
-            // Never label a new foreground program using an old status record.
-            if record["owner"]["pid"] == foreground["pid"]
-                && record["owner"]["name"] == foreground["name"]
-            {
-                add(&record["effective_app"]);
-                add(&record["app"]);
-            }
-        }
-    } else if foreground.is_null()
-        && terminal["owner"].is_null()
-        && terminal["title"]
-            .as_str()
-            .is_some_and(|title| title.starts_with("π - "))
-        && status["records"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .any(|record| {
-                record["owner"].is_null()
-                    && record["id"].as_str().is_none_or(str::is_empty)
-                    && record["app"] == "pi"
-            })
-    {
-        // Some Rex hosts report only the login wrapper. Pi's own title corroborates
-        // its ownerless status without taking precedence over an identified process.
-        add(&json!("pi"));
-    }
-    let source = if foreground.is_object() {
-        foreground
-    } else {
-        &process["child"]
-    };
-    for key in ["script", "argv0", "invoked_path", "path", "name"] {
-        add(&source[key]);
-    }
-    json!(names)
-}
-fn missing_terminal(error: &anyhow::Error) -> bool {
-    error
-        .downcast_ref::<rex_core::control::RpcError>()
-        .is_some_and(|e| matches!(e.code.as_str(), "not_found" | "session_not_found"))
-}
 fn is_data_stream_closed(error: &anyhow::Error) -> bool {
     let msg = error.to_string();
     msg.contains("4000") || msg.contains("block closed") || msg.contains("code: 1000")
@@ -3847,55 +3788,6 @@ fn program_progress(process: &Value, status: &Value) -> Option<u64> {
                 && record["state"] == "working"
         })
         .find_map(|record| record["progress"].as_u64().filter(|p| *p <= 100))
-}
-pub(crate) fn program_title(process: &Value, status: &Value, terminal: &Value) -> String {
-    let foreground = &process["foreground"];
-    let owned = |record: &Value| {
-        foreground["pid"].is_number()
-            && foreground["name"].is_string()
-            && record["owner"]["pid"] == foreground["pid"]
-            && record["owner"]["name"] == foreground["name"]
-    };
-    let title = owned(terminal)
-        .then(|| terminal["title"].as_str().filter(|t| !t.trim().is_empty()))
-        .flatten()
-        .or_else(|| {
-            status["records"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|r| r["id"].as_str().is_none_or(str::is_empty) && owned(r))
-                .find_map(|r| r["title"].as_str().filter(|t| !t.trim().is_empty()))
-        })
-        .unwrap_or("");
-    title
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(256)
-        .collect()
-}
-fn program_directory(process: &Value) -> String {
-    let source = if process["foreground"].is_object() {
-        &process["foreground"]
-    } else {
-        &process["child"]
-    };
-    let cwd = source["cwd"].as_str().unwrap_or("");
-    let home = process["home"].as_str().unwrap_or("").trim_end_matches('/');
-    let display = if !home.is_empty() && cwd == home {
-        "~".to_owned()
-    } else if !home.is_empty()
-        && let Some(relative) = cwd.strip_prefix(&format!("{home}/"))
-    {
-        format!("~/{relative}")
-    } else {
-        cwd.to_owned()
-    };
-    display
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(1024)
-        .collect()
 }
 fn program_task(endpoint: Endpoint, session: String, ids: Vec<String>) -> ProgramTask {
     Box::pin(async move {
@@ -4025,104 +3917,6 @@ fn summary_task(endpoint: Endpoint, sessions: Value, own: String) -> SummaryTask
         })
         .await
         .context("session details timed out")?
-    })
-}
-
-fn pane_catalog_task(endpoint: Endpoint) -> SummaryTask {
-    Box::pin(async move {
-        use tokio::time::{Instant, timeout, timeout_at};
-
-        let (mut control, sessions) = timeout(Duration::from_secs(5), async {
-            let mut control = Control::connect(endpoint, None, Trace::default()).await?;
-            control
-                .call(
-                    "client.set_label",
-                    json!({"label":"rex-android-pane-catalog"}),
-                )
-                .await?;
-            // A passive attachment can read topology without opening streams or taking control.
-            let sessions = control
-                .call("session.attach_all", json!({"event_scope":"session"}))
-                .await?["sessions"]
-                .clone();
-            Ok::<_, anyhow::Error>((control, sessions))
-        })
-        .await??;
-
-        let mut items = Vec::new();
-        let mut partial = false;
-        let mut timed_out = false;
-        let topology_deadline = Instant::now() + Duration::from_secs(7);
-        for session in sessions.as_array().into_iter().flatten() {
-            let Some(id) = session["session_id"].as_str() else {
-                continue;
-            };
-            match timeout_at(
-                topology_deadline,
-                control.call("session.view", json!({"session_id":id})),
-            )
-            .await
-            {
-                Ok(Ok(view)) => {
-                    for window in view["windows"].as_array().into_iter().flatten() {
-                        for block in window["layers"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .flat_map(|layer| layer["blocks"].as_array().into_iter().flatten())
-                        {
-                            if block["creator_name"] != "com.superlogical.terminal" {
-                                continue;
-                            }
-                            if let Some(block_id) = block["block_id"].as_str() {
-                                items.push(
-                                    json!({"session":id,"block":block_id,"label":block["label"]}),
-                                );
-                            }
-                        }
-                    }
-                }
-                Ok(Err(_)) => partial = true,
-                Err(_) => {
-                    partial = true;
-                    timed_out = true;
-                    break;
-                }
-            }
-        }
-        if !timed_out {
-            let metadata_deadline = Instant::now() + Duration::from_secs(6);
-            for item in &mut items {
-                let session = item["session"].as_str().unwrap_or_default();
-                let block = item["block"].as_str().unwrap_or_default();
-                let result = timeout_at(metadata_deadline, async {
-                    let process = control
-                        .terminal(session, block, "process", json!({}))
-                        .await?;
-                    let title = control
-                        .terminal(session, block, "title", json!({}))
-                        .await
-                        .unwrap_or(Value::Null);
-                    Ok::<_, anyhow::Error>((process, title))
-                })
-                .await;
-                match result {
-                    Ok(Ok((process, title))) => {
-                        item["programs"] = program_candidates(&process, &Value::Null, &Value::Null);
-                        item["directory"] = json!(program_directory(&process));
-                        item["title"] = json!(program_title(&process, &Value::Null, &title));
-                    }
-                    Ok(Err(error)) if missing_terminal(&error) => (),
-                    Ok(Err(_)) => partial = true,
-                    Err(_) => {
-                        partial = true;
-                        break;
-                    }
-                }
-            }
-        }
-        let _ = timeout(Duration::from_secs(1), control.close()).await;
-        Ok(json!({"items":items,"partial":partial}))
     })
 }
 
@@ -5825,7 +5619,9 @@ mod tests {
             let app = Session::spawn().unwrap();
             app.command(json!({"type":"connect","server":endpoint}))
                 .unwrap();
-            wait(&app, |v| v["phase"] == "connected" && v["supportsUndoClose"] == true);
+            wait(&app, |v| {
+                v["phase"] == "connected" && v["supportsUndoClose"] == true
+            });
             app.command(json!({"type":"session","id":id,"block":block,"navigationId":1}))
                 .unwrap();
             wait(&app, |v| text(v).contains("10220"));
@@ -5841,7 +5637,9 @@ mod tests {
 
             app.command(json!({"type":"close_pane","session":id,"id":block}))
                 .unwrap();
-            let closed = wait(&app, |v| v["undoClose"]["tab"] == false && v["creating"] == false);
+            let closed = wait(&app, |v| {
+                v["undoClose"]["tab"] == false && v["creating"] == false
+            });
             assert_eq!(closed["selectedBlock"], blocks[1]);
             let undo = undo_command(&closed);
             let mut stale = undo.clone();
@@ -5856,7 +5654,9 @@ mod tests {
 
             app.command(json!({"type":"close_tab","session":id,"id":tab,"blocks":blocks}))
                 .unwrap();
-            let closed = wait(&app, |v| v["undoClose"]["tab"] == true && v["creating"] == false);
+            let closed = wait(&app, |v| {
+                v["undoClose"]["tab"] == true && v["creating"] == false
+            });
             assert_eq!(closed["windows"], json!([]));
             app.command(undo_command(&closed)).unwrap();
             let restored = wait(&app, |v| {
@@ -6116,9 +5916,13 @@ while True:
             assert!(text(&state).contains("SCROLL_POSITION:-1"));
 
             let history_request = json!({"block":history,"columns":40,"rows":20});
-            app.command(json!({"type":"mirror","session":id,"window":window,"panes":[history_request]})).unwrap();
-            let at_bottom =
-                wait(&app, |v| frame_text(&v["previews"][history]).contains("HISTORY_119"));
+            app.command(
+                json!({"type":"mirror","session":id,"window":window,"panes":[history_request]}),
+            )
+            .unwrap();
+            let at_bottom = wait(&app, |v| {
+                frame_text(&v["previews"][history]).contains("HISTORY_119")
+            });
             let bottom = at_bottom["previews"][history]["scrollbar"][1]
                 .as_u64()
                 .unwrap();
@@ -6140,14 +5944,20 @@ while True:
             wait(&app, |v| v["previews"][history]["scrollbar"][1] == bottom);
 
             app.command(json!({"type":"mirror","session":id,"window":window,
-                "panes":[history_request,{"block":mirror,"columns":40,"rows":20}]})).unwrap();
-            let ready =
-                wait(&app, |v| frame_text(&v["previews"][mirror]).contains("SCROLL_POSITION:0"));
-            app.command(json!({"type":"wheel","mirror":true,"session":id,"window":window,"block":mirror,
+                "panes":[history_request,{"block":mirror,"columns":40,"rows":20}]}))
+                .unwrap();
+            let ready = wait(&app, |v| {
+                frame_text(&v["previews"][mirror]).contains("SCROLL_POSITION:0")
+            });
+            app.command(
+                json!({"type":"wheel","mirror":true,"session":id,"window":window,"block":mirror,
                 "navigationId":ready["navigationId"],"connectionEpoch":ready["connectionEpoch"],
-                "lines":-2,"col":4,"row":5,"cw":10,"ch":20})).unwrap();
-            let scrolled =
-                wait(&app, |v| frame_text(&v["previews"][mirror]).contains("SCROLL_POSITION:-2"));
+                "lines":-2,"col":4,"row":5,"cw":10,"ch":20}),
+            )
+            .unwrap();
+            let scrolled = wait(&app, |v| {
+                frame_text(&v["previews"][mirror]).contains("SCROLL_POSITION:-2")
+            });
             assert_eq!(scrolled["selectedBlock"], block);
             assert_eq!(scrolled["controlled"], true);
             assert!(text(&scrolled).contains("SCROLL_POSITION:-1"));

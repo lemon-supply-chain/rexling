@@ -999,7 +999,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
    limitations under the License.
 
 
-=== github.com/tailscale/wireguard-go v0.0.0-20261121000637-a8c4fbf26d6c / LICENSE ===
+=== github.com/tailscale/wireguard-go v0.0.0-20261204003109-5d2f71d36889 / LICENSE ===
 
 Permission is hereby granted, free of charge, to any person obtaining a copy of
 this software and associated documentation files (the "Software"), to deal in
@@ -1762,7 +1762,7 @@ Some files carry the "BSD" license, noted at the top of each file:
    POSSIBILITY OF SUCH DAMAGE.
 
 
-=== tailscale.com v1.106.3 / LICENSE ===
+=== tailscale.com v1.106.5 / LICENSE ===
 
 BSD 3-Clause License
 
@@ -1794,7 +1794,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-=== Go runtime 1.27.4 / LICENSE ===
+=== Go runtime 1.27.5 / LICENSE ===
 
 Copyright 2009 The Go Authors.
 

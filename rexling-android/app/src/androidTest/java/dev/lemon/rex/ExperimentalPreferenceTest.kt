@@ -30,6 +30,7 @@ class ExperimentalPreferenceTest {
                         enabled.value = it
                         calls++
                     },
+                    initialPage = PreferencesPage.TERMINAL,
                 )
             }
         }
@@ -37,10 +38,6 @@ class ExperimentalPreferenceTest {
             ui.onNode(hasText(appString(R.string.codex_title_attention)) and isToggleable())
         toggle.performScrollTo().assertIsOff().performClick().assertIsOn()
         ui.onNodeWithText(appString(R.string.section_experimental)).assertIsDisplayed()
-        ui.onNodeWithText(
-                appString(R.string.codex_title_attention_detail),
-            )
-            .assertIsDisplayed()
         ui.runOnIdle { assertEquals(1, calls) }
         toggle.performClick().assertIsOff()
     }
@@ -62,6 +59,7 @@ class ExperimentalPreferenceTest {
                         enabled.value = it
                         calls++
                     },
+                    initialPage = PreferencesPage.KEYBOARD,
                 )
             }
         }

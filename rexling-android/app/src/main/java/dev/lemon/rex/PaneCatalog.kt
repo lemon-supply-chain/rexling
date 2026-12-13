@@ -2,6 +2,13 @@ package dev.lemon.rex
 
 import org.json.JSONObject
 
+data class PaneCatalogWindow(
+    val session: String,
+    val window: String,
+    val label: String,
+    val index: Int = 0,
+)
+
 data class PaneCatalogEntry(
     val session: String,
     val block: String,
@@ -9,12 +16,16 @@ data class PaneCatalogEntry(
     val program: ProgramIdentity,
     val title: String,
     val directory: String,
+    val window: String = "",
+    val windowLabel: String = "",
+    val windowIndex: Int = 0,
 )
 
 data class PaneCatalogSnapshot(
     val items: List<PaneCatalogEntry>,
     val partial: Boolean,
     val error: Boolean,
+    val windows: List<PaneCatalogWindow> = emptyList(),
 ) {
     companion object {
         internal fun parse(value: JSONObject): PaneCatalogSnapshot {
@@ -24,6 +35,22 @@ data class PaneCatalogSnapshot(
                         it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt()
                     }
                     .take(max)
+            val windows =
+                value
+                    .optJSONArray("windows")
+                    .objects { it as? JSONObject }
+                    .mapNotNull { win ->
+                        val session = win?.optString("session").orEmpty()
+                        val window = win?.optString("window").orEmpty()
+                        if (win == null || session.isBlank() || window.isBlank())
+                            return@mapNotNull null
+                        PaneCatalogWindow(
+                            session = session,
+                            window = window,
+                            label = win.display("label", 256),
+                            index = win.optInt("index", 0),
+                        )
+                    }
             val items =
                 value
                     .optJSONArray("items")
@@ -34,20 +61,25 @@ data class PaneCatalogSnapshot(
                         if (pane == null || session.isBlank() || block.isBlank())
                             return@mapNotNull null
                         PaneCatalogEntry(
-                            session,
-                            block,
-                            pane.display("label", 256),
-                            ProgramIdentity.resolve(
-                                pane.optJSONArray("programs").objects { it as String },
-                            ),
-                            pane.display("title", 256),
-                            pane.display("directory", 1024),
+                            session = session,
+                            block = block,
+                            label = pane.display("label", 256),
+                            program =
+                                ProgramIdentity.resolve(
+                                    pane.optJSONArray("programs").objects { it as String },
+                                ),
+                            title = pane.display("title", 256),
+                            directory = pane.display("directory", 1024),
+                            window = pane.display("window", 256),
+                            windowLabel = pane.display("windowLabel", 256),
+                            windowIndex = pane.optInt("windowIndex", 0),
                         )
                     }
             return PaneCatalogSnapshot(
-                items,
-                value.optBoolean("partial"),
-                value.optBoolean("error"),
+                items = items,
+                partial = value.optBoolean("partial"),
+                error = value.optBoolean("error"),
+                windows = windows,
             )
         }
     }
@@ -82,20 +114,26 @@ internal object PaneCatalog {
                 .filter { it.session == state.selectedSession }
                 .associateBy { it.block }
         val live =
-            state.windows.flatMap { window ->
+            state.windows.flatMapIndexed { windowIndex, window ->
                 window.blocks.map { block ->
                     val fallback = cached[block.id]
                     PaneCatalogEntry(
-                        state.selectedSession,
-                        block.id,
-                        block.label,
-                        state.programs[block.id]?.takeUnless { it.pending }
-                            ?: fallback?.program
-                            ?: ProgramIdentity.Terminal,
-                        state.titles[block.id].orEmpty().ifBlank { fallback?.title.orEmpty() },
-                        state.directories[block.id].orEmpty().ifBlank {
-                            fallback?.directory.orEmpty()
-                        },
+                        session = state.selectedSession,
+                        block = block.id,
+                        label = block.label,
+                        program =
+                            state.programs[block.id]?.takeUnless { it.pending }
+                                ?: fallback?.program
+                                ?: ProgramIdentity.Terminal,
+                        title =
+                            state.titles[block.id].orEmpty().ifBlank { fallback?.title.orEmpty() },
+                        directory =
+                            state.directories[block.id].orEmpty().ifBlank {
+                                fallback?.directory.orEmpty()
+                            },
+                        window = window.id,
+                        windowLabel = window.label,
+                        windowIndex = windowIndex,
                     )
                 }
             }

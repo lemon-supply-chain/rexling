@@ -144,6 +144,8 @@ internal enum class ChromeIcon {
     ZOOM,
     UNZOOM,
     CHEVRONS_DOWN,
+    FILTER,
+    HOME,
 }
 
 @Composable
@@ -270,6 +272,44 @@ internal fun ChromeSymbol(
             ChromeIcon.SEARCH -> {
                 drawCircle(color, 6f * u, Offset(10f * u, 10f * u), style = Stroke(width))
                 line(15f, 15f, 21f, 21f)
+            }
+            ChromeIcon.FILTER -> {
+                val funnel =
+                    Path().apply {
+                        moveTo(3.5f * u, 5f * u)
+                        lineTo(20.5f * u, 5f * u)
+                        lineTo(14f * u, 12.5f * u)
+                        lineTo(14f * u, 19f * u)
+                        lineTo(10f * u, 17f * u)
+                        lineTo(10f * u, 12.5f * u)
+                        close()
+                    }
+                drawPath(funnel, color, style = Stroke(width, join = StrokeJoin.Round))
+            }
+            ChromeIcon.HOME -> {
+                val roof =
+                    Path().apply {
+                        moveTo(3.5f * u, 11f * u)
+                        lineTo(12f * u, 4f * u)
+                        lineTo(20.5f * u, 11f * u)
+                    }
+                drawPath(
+                    roof,
+                    color,
+                    style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                val walls =
+                    Path().apply {
+                        moveTo(6f * u, 9.5f * u)
+                        lineTo(6f * u, 19.5f * u)
+                        lineTo(18f * u, 19.5f * u)
+                        lineTo(18f * u, 9.5f * u)
+                    }
+                drawPath(
+                    walls,
+                    color,
+                    style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
             }
             ChromeIcon.CHEVRON -> {
                 line(7f, 10f, 12f, 15f)
@@ -749,6 +789,8 @@ internal fun SessionHeader(
     directory: String = "",
     modifier: Modifier = Modifier,
     showBottomDivider: Boolean = true,
+    onHome: (() -> Unit)? = null,
+    homeBackLabel: String = "",
     menu: @Composable () -> Unit,
 ) {
     val program = programs.getOrNull(paneIndex) ?: ProgramIdentity.Terminal
@@ -868,6 +910,13 @@ internal fun SessionHeader(
             topCutout,
             { if (!expanded) menu() },
         ) {
+            if (!expanded && onHome != null) {
+                ChromeButton(
+                    ChromeIcon.LEFT,
+                    homeBackLabel,
+                    onClick = onHome,
+                )
+            }
             if (!expanded) {
                 Box(
                     Modifier.width(iconSlotWidth)
@@ -1099,6 +1148,13 @@ internal fun SessionHeader(
                 )
             } ?: Modifier
         SessionHeaderRow(frost.testTag("Compact session header"), topCutout, menu) {
+            if (onHome != null) {
+                ChromeButton(
+                    ChromeIcon.LEFT,
+                    homeBackLabel,
+                    onClick = onHome,
+                )
+            }
             val session = sessions.getOrNull(selectedIndex)?.label.orEmpty()
             val serverIcon = serverIcons[selectedId] ?: ServerIcon.GLOBE
             Row(

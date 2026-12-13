@@ -460,6 +460,7 @@ class FloatingPaneDockTest {
                     {},
                     minimizeFloatingPanes = enabled.value,
                     onMinimizeFloatingPanes = { enabled.value = it },
+                    initialPage = PreferencesPage.TERMINAL,
                 )
             }
         }

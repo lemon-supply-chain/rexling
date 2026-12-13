@@ -145,6 +145,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         connectServer(profile.id)
         activeClient.openPane(record.session, record.block)
         showActivity(false)
+        showPanel()
     }
 
     private val preferences = application.getSharedPreferences(preferenceName, 0)
@@ -283,6 +284,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         client.markAttentionSeen(target.attentionKey, target.attentionVersion)
         client.openPane(target.session, target.block)
         showActivity(false)
+        showPanel()
     }
 
     internal val themes by lazy { ThemeCatalog.load(application) }
@@ -764,6 +766,29 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         private set
 
     private var paneCatalogVisible = false
+
+    internal var appRoute by
+        mutableStateOf(
+            if (preferences.getString("initial_route", null) == "PANEL") AppRoute.PANEL
+            else AppRoute.HOME,
+        )
+        private set
+
+    internal var homeHosts by mutableStateOf<List<HomeHostItem>>(emptyList())
+        private set
+
+    private val homeCache = HomeTopologyCache(preferences)
+    private val catalogSignatures = mutableMapOf<String, String>()
+
+    private data class PendingHomeNavigation(
+        val serverId: String,
+        val sessionId: String,
+        val windowId: String = "",
+        val blockId: String = "",
+        val createNewTab: Boolean = false,
+    )
+
+    private var pendingHomeNav: PendingHomeNavigation? = null
     internal var lastSessionKey by
         mutableStateOf(preferences.getString("last_global_session", "").orEmpty())
         private set
@@ -845,12 +870,16 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         viewModelScope.launch {
             NetworkSettings.revision.drop(1).collect {
                 connections.filterKeys { it in desired }.values.forEach { it.retryNow() }
+                updateHomeHosts()
             }
         }
+        viewModelScope.launch { NetworkSettings.status.collect { updateHomeHosts() } }
         preferences.registerOnSharedPreferenceChangeListener(alertsListener)
+        updateHomeHosts()
         viewModelScope.launch {
             NetworkSettings.awaitInitialized()
             desired.toList().forEach { id -> connectServer(id, select = false) }
+            updateHomeHosts()
         }
     }
 
@@ -871,12 +900,30 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
                             serverStatuses = serverStatuses + (profile.id to next)
 
                         updateSessionTargets()
+                        val sessionSignature =
+                            "${state.selectedSession}|" +
+                                state.sessions.joinToString(",") { "${it.id}:${it.label}" }
+                        if (state.connected && (paneCatalogVisible || appRoute == AppRoute.HOME)) {
+                            if (
+                                !wasConnected ||
+                                    catalogSignatures[profile.id] != sessionSignature ||
+                                    (state.paneCatalog == null && !state.paneCatalogLoading)
+                            ) {
+                                catalogSignatures[profile.id] = sessionSignature
+                                client.requestPaneCatalog(true)
+                                client.refreshSessionDetails()
+                            }
+                        } else if (!state.connected) {
+                            catalogSignatures.remove(profile.id)
+                        }
                         if (paneCatalogVisible) {
-                            if (state.connected && !wasConnected) client.requestPaneCatalog(true)
                             updatePaneCatalog()
                         }
                         if (profile.id == pendingAlert?.serverId) tryOpenAlert()
+                        if (profile.id == pendingHomeNav?.serverId)
+                            tryFulfillHomeNavigation(profile.id)
                         updateActivity()
+                        updateHomeHosts()
                         if (renamingSessionKey.isNotBlank() && profile.id == renameServerId) {
                             if (
                                 !state.creating &&
@@ -935,9 +982,182 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             updatePaneCatalog()
             refreshPaneCatalog()
         } else {
-            connections.values.forEach { it.requestPaneCatalog(false) }
+            if (appRoute != AppRoute.HOME) {
+                connections.values.forEach { it.requestPaneCatalog(false) }
+            }
             paneCatalogSources = emptyList()
         }
+    }
+
+    internal fun showHome() {
+        if (appRoute == AppRoute.HOME) return
+        activeClient.cancelKeyRepeats()
+        setVisibleActivityPanes(null)
+        appRoute = AppRoute.HOME
+        refreshHome()
+    }
+
+    internal fun showPanel() {
+        if (appRoute == AppRoute.PANEL) return
+        appRoute = AppRoute.PANEL
+    }
+
+    internal fun refreshHome() {
+        connections.values
+            .filter { it.chromeState.value.connected }
+            .forEach {
+                it.requestPaneCatalog(true)
+                it.refreshSessionDetails()
+                it.activity(true)
+            }
+        updateHomeHosts()
+    }
+
+    internal fun retryServer(id: String) {
+        if (id !in desired) {
+            connectServer(id, select = activeServerId == id)
+        } else {
+            connections[id]?.retryNow()
+        }
+        updateHomeHosts()
+    }
+
+    internal fun openHomeSession(serverId: String, sessionId: String) {
+        val profile = activeProfiles.firstOrNull { it.id == serverId } ?: return
+        pendingHomeNav = null
+        connectServer(profile.id, select = true)
+        val client = connections[profile.id] ?: return
+        val state = client.state.value
+        if (state.connected && !state.creating) {
+            client.selectSession(sessionId)
+        } else {
+            pendingHomeNav = PendingHomeNavigation(profile.id, sessionId)
+        }
+        showPanel()
+    }
+
+    internal fun openHomeTab(
+        serverId: String,
+        sessionId: String,
+        windowId: String,
+        blockId: String,
+    ) {
+        val profile = activeProfiles.firstOrNull { it.id == serverId } ?: return
+        pendingHomeNav = null
+        connectServer(profile.id, select = true)
+        val client = connections[profile.id] ?: return
+        val state = client.state.value
+        if (state.connected && !state.creating) {
+            when {
+                sessionId == state.selectedSession &&
+                    windowId.isNotBlank() &&
+                    state.windows.any { it.id == windowId } -> client.selectWindow(windowId)
+                blockId.isNotBlank() -> client.openPane(sessionId, blockId)
+                else -> client.selectSession(sessionId)
+            }
+        } else {
+            pendingHomeNav =
+                PendingHomeNavigation(
+                    serverId = profile.id,
+                    sessionId = sessionId,
+                    windowId = windowId,
+                    blockId = blockId,
+                )
+        }
+        showPanel()
+    }
+
+    internal fun createSessionFromHome(serverId: String, label: String): Boolean {
+        val profile = activeProfiles.firstOrNull { it.id == serverId } ?: return false
+        connectServer(profile.id, select = true)
+        val client = connections[profile.id] ?: return false
+        if (!client.createSession(label)) return false
+        showPanel()
+        return true
+    }
+
+    internal fun createTabFromHome(serverId: String, sessionId: String) {
+        val profile = activeProfiles.firstOrNull { it.id == serverId } ?: return
+        pendingHomeNav = null
+        connectServer(profile.id, select = true)
+        val client = connections[profile.id] ?: return
+        val state = client.state.value
+        if (
+            state.connected &&
+                !state.creating &&
+                !client.navigationRequest.pending &&
+                state.selectedSession == sessionId
+        ) {
+            client.createTab()
+        } else {
+            if (state.connected && !state.creating && sessionId.isNotBlank()) {
+                client.selectSession(sessionId)
+            }
+            pendingHomeNav =
+                PendingHomeNavigation(
+                    serverId = profile.id,
+                    sessionId = sessionId,
+                    createNewTab = true,
+                )
+        }
+        showPanel()
+    }
+
+    private fun tryFulfillHomeNavigation(serverId: String) {
+        val nav = pendingHomeNav?.takeIf { it.serverId == serverId } ?: return
+        val client = connections[serverId] ?: return
+        val state = client.state.value
+        if (!state.connected || state.creating || client.navigationRequest.pending) return
+        if (nav.sessionId.isNotBlank() && state.sessions.none { it.id == nav.sessionId }) {
+            pendingHomeNav = null
+            return
+        }
+        if (nav.createNewTab) {
+            if (nav.sessionId.isBlank() || state.selectedSession == nav.sessionId) {
+                pendingHomeNav = null
+                client.createTab()
+            } else {
+                client.selectSession(nav.sessionId)
+            }
+            return
+        }
+        pendingHomeNav = null
+        when {
+            nav.sessionId == state.selectedSession &&
+                nav.windowId.isNotBlank() &&
+                state.windows.any { it.id == nav.windowId } -> client.selectWindow(nav.windowId)
+            nav.blockId.isNotBlank() -> client.openPane(nav.sessionId, nav.blockId)
+            nav.sessionId.isNotBlank() -> client.selectSession(nav.sessionId)
+        }
+    }
+
+    internal fun updateHomeHosts() {
+        val activityMap = activitySources.associateBy { it.server.id }
+        val activeForwards =
+            PortForwards.items.filter { it.running }.groupingBy { it.serverId }.eachCount()
+        val tailscale = NetworkSettings.status.value.optJSONObject("tailscale")
+        val snapshots = activeProfiles.map { profile ->
+            val client = connections[profile.id]
+            val state = client?.chromeState?.value ?: AppState()
+            val status = serverStatuses[profile.id] ?: ServerStatus()
+            val route = runCatching {
+                NetworkSettings.route(profile.endpoint)
+            }
+                .getOrDefault(ServerNetworkRoute.PHONE)
+            HomeCatalog.ServerSnapshot(
+                server = profile,
+                status = status,
+                connectionRequested = profile.id in desired || DebugShowcase.isProfile(profile.id),
+                state = state,
+                orderedWindows = client?.orderedWindows(state) ?: state.windows,
+                focusedPaneIndex = { window -> client?.tabPaneIndex(window) ?: 0 },
+                activitySource = activityMap[profile.id],
+                route = route,
+                activeForwardCount = activeForwards[profile.id] ?: 0,
+                isActiveServer = profile.id == activeServerId,
+            )
+        }
+        homeHosts = HomeCatalog.build(snapshots, homeCache, tailscale)
     }
 
     internal fun refreshPaneCatalog() {
@@ -1047,6 +1267,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     private fun persist() {
         updateSessionTargets()
         if (paneCatalogVisible) updatePaneCatalog()
+        updateHomeHosts()
         val persistedActive =
             activeServerId.takeUnless(DebugShowcase::isProfile)
                 ?: servers.firstOrNull()?.id.orEmpty()
@@ -1073,9 +1294,12 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             activeClient = client
         }
         client.startShowcase()
+        client.requestPaneCatalog(true)
         updateSessionTargets()
         if (paneCatalogVisible) updatePaneCatalog()
         updateActivity()
+        updateHomeHosts()
+        showPanel()
     }
 
     fun stopShowcase(switchFallback: Boolean = true) {
@@ -1100,6 +1324,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         updateSessionTargets()
         if (paneCatalogVisible) updatePaneCatalog()
         updateActivity()
+        updateHomeHosts()
     }
 
     fun connectServer(id: String, select: Boolean = true) {
@@ -1228,6 +1453,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         servers
             .firstOrNull { it.id == id }
             ?.let { profile ->
+                homeCache.forget(profile.endpoint)
                 NetworkSettings.forget(
                     profile.endpoint,
                     servers.filter { it.id != id }.map { it.endpoint },

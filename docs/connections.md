@@ -4,7 +4,7 @@ The default uses your phone’s network, including an existing Tailscale VPN. Ex
 
 ## SSH
 
-In Servers, add `ssh://user@host`, optionally with a port (`ssh://user@host:2222`). The host needs Rex installed and an SSH server that permits Unix socket forwarding. Rexling discovers and starts that user’s Rex server. Linux and macOS hosts are supported; Windows named-pipe hosts are not yet supported over SSH.
+On the Home screen, tap **Add host** (or open **Settings → Remote hosts**), and enter `ssh://user@host`, optionally with a port (`ssh://user@host:2222`). The host needs Rex installed and an SSH server that permits Unix socket forwarding. Rexling discovers and starts that user’s Rex server. Linux and macOS hosts are supported; Windows named-pipe hosts are not yet supported over SSH.
 
 Import an OpenSSH or PEM private key in the server editor. Encrypted keys prompt for a passphrase during import. The imported key is stored encrypted using Android Keystore; its passphrase is not retained. This authenticates the SSH connection and does not provide SSH agent forwarding. Password authentication is not supported.
 
@@ -16,10 +16,10 @@ An explicit remote Rex socket can be specified as a URL path, such as `ssh://use
 
 ## Built-in Tailscale and Headscale
 
-Open Preferences → Network, enable Built-in Tailscale and tap Apply. Tap Sign in, then open the sign-in page. This creates a separate `rexling-android` tailnet device and does not require the Tailscale VPN app. Your tailnet’s access rules still apply.
+Open **Settings → Network** (from the bottom-left Settings button on Home or **⋮ → Preferences → Network** inside a terminal panel), enable Built-in Tailscale and tap Apply. Tap Sign in, then open the sign-in page. This creates a separate `rexling-android` tailnet device and does not require the Tailscale VPN app. Your tailnet’s access rules still apply.
 
 Leave Control server blank for Tailscale, or enter your Headscale server’s HTTP(S) URL. Each control server retains its own private sign-in state when switching. HTTPS must use a certificate trusted by the phone; certificate checks are not bypassed.
 
-With built-in Tailscale on, Rexling’s SSH and HTTPS connections use it. Use a tailnet short name, full DNS name, or IP address. Active peer routes are listed as direct, peer relay or Tailscale relay. Existing terminal connections reconnect after changing network settings; active uploads and forwards may need restarting.
+With built-in Tailscale on, Rexling’s SSH and HTTPS connections use it. Use a tailnet short name, full DNS name, or IP address. Active peer routes are listed in Network settings and surfaced directly under each connected host on the Home screen as `Direct`, `Peer relay` or `DERP · <region>` (tap the badge to open Network details). Existing terminal connections reconnect after changing network settings; active uploads and forwards may need restarting.
 
 To sign out of built-in Tailscale, open Network settings and tap **Sign out** next to the connected status. Confirming sign-out de-registers the `rexling-android` node from your tailnet, removes local cached credentials, stops the background daemon node, and returns the status to Not set up. To switch back to using the phone's native network without signing out individual routes, choose Phone network in the server profile. No reverse forwarding or exit-node setup is included.

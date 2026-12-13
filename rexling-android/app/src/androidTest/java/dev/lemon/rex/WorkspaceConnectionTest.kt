@@ -46,12 +46,13 @@ class WorkspaceConnectionTest {
             try {
                 ActivityScenario.launch(MainActivity::class.java).use {
                     val progress =
-                        hasText(appString(R.string.connecting)) or
+                        hasText(appString(R.string.status_connecting)) or
+                            hasText(appString(R.string.connecting)) or
                             hasText(appString(R.string.reconnecting_input_paused))
                     ui.waitUntil(10_000) {
                         ui.onAllNodes(progress).fetchSemanticsNodes().isNotEmpty()
                     }
-                    ui.onNode(progress).assertIsDisplayed()
+                    ui.onNodeWithText("Slow Rex").assertIsDisplayed()
                     ui.onNode(
                             SemanticsMatcher.expectValue(
                                 SemanticsProperties.ProgressBarRangeInfo,
@@ -69,7 +70,8 @@ class WorkspaceConnectionTest {
                 }
                 preferences.edit().remove("connected_servers").commit()
                 ActivityScenario.launch(MainActivity::class.java).use {
-                    ui.onNodeWithText(appString(R.string.rex_server_url)).assertIsDisplayed()
+                    ui.onNodeWithText("Slow Rex").assertIsDisplayed()
+                    ui.onNodeWithText(appString(R.string.home_add_host)).assertIsDisplayed()
                 }
             } finally {
                 preferences.edit().clear().commit()

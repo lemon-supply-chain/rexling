@@ -1094,7 +1094,7 @@ internal class DebugShowcaseSession(
                 PaneCatalogSnapshot(
                     items =
                         sessions.flatMap { s ->
-                            s.tabs.flatMap { tab ->
+                            s.tabs.flatMapIndexed { tabIndex, tab ->
                                 tab.blockIds.mapNotNull { pid ->
                                     s.panes[pid]?.let { p ->
                                         PaneCatalogEntry(
@@ -1104,6 +1104,9 @@ internal class DebugShowcaseSession(
                                             program = p.program,
                                             title = liveTitle(p),
                                             directory = p.directory,
+                                            window = tab.id,
+                                            windowLabel = tab.label,
+                                            windowIndex = tabIndex,
                                         )
                                     }
                                 }
@@ -1111,6 +1114,17 @@ internal class DebugShowcaseSession(
                         },
                     partial = false,
                     error = false,
+                    windows =
+                        sessions.flatMap { s ->
+                            s.tabs.mapIndexed { tabIndex, tab ->
+                                PaneCatalogWindow(
+                                    session = s.id,
+                                    window = tab.id,
+                                    label = tab.label,
+                                    index = tabIndex,
+                                )
+                            }
+                        },
                 )
             } else null
 

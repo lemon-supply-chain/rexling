@@ -81,8 +81,7 @@ impl Endpoint {
 
     #[cfg(target_os = "android")]
     pub fn with_probe_options(mut self, built_in: bool, key: &str) -> Self {
-        self.probe_options =
-            Some(serde_json::json!({"builtin": built_in, "key": key}).to_string());
+        self.probe_options = Some(serde_json::json!({"builtin": built_in, "key": key}).to_string());
         self
     }
 
