@@ -1,9 +1,11 @@
 package dev.lemon.rex
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -12,18 +14,22 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -31,12 +37,26 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.util.Locale
+
+internal enum class PreferencesPage {
+    ROOT,
+    GENERAL,
+    TERMINAL,
+    KEYBOARD,
+}
+
+private data class SearchableSettingEntry(
+    val keywords: String,
+    val render: @Composable () -> Unit,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -91,23 +111,55 @@ internal fun PreferencesSheet(
     onExtendPadding: (Boolean) -> Unit = {},
     predictiveEcho: PredictiveEcho = PredictiveEcho.SLOW,
     onPredictiveEcho: (PredictiveEcho) -> Unit = {},
+    onServers: () -> Unit = {},
+    serverCount: Int = 0,
+    onPortForwards: () -> Unit = {},
+    activeForwardCount: Int = 0,
+    appearanceSummary: String = "",
+    fontSummary: String = "",
+    networkSummary: String = "",
+    sshKeyCount: Int = 0,
+    backgroundAlertsEnabled: Boolean = false,
+    initialPage: PreferencesPage = PreferencesPage.ROOT,
     hazeState: dev.chrisbanes.haze.HazeState? = null,
 ) {
-    // Built outside the sheet on purpose: the frost redraws when its host window draws, and inside
-    // the
-    // sheet that host is the sheet's own window, which then redraws itself every frame while open.
     val frost = Modifier.drawerFrost(hazeState, BottomSheetDefaults.ExpandedShape)
-    // Read only from pointer callbacks, so this stays out of composition state.
     val gesture = remember { SheetGesture() }
     var isPullingHandle by remember { mutableStateOf(false) }
-    DrawerSheet(onClose, dismissOnBack = true) { dismiss ->
+    var page by rememberSaveable { mutableStateOf(initialPage) }
+    var search by rememberSaveable { mutableStateOf("") }
+
+    DrawerSheet(onClose, dismissOnBack = page == PreferencesPage.ROOT) { dismiss ->
+        BackHandler(enabled = page != PreferencesPage.ROOT) { page = PreferencesPage.ROOT }
         val pull by rememberUpdatedState(LocalDrawerPull.current)
+        val scheme = MaterialTheme.colorScheme
+        val languageSummary =
+            when (language) {
+                "zh" -> stringResource(R.string.language_zh)
+                "en" -> stringResource(R.string.language_en)
+                else -> stringResource(R.string.language_system)
+            }
+        val alertsStateLabel =
+            stringResource(
+                if (backgroundAlertsEnabled) R.string.settings_state_on
+                else R.string.settings_state_off,
+            )
+        val pageTitle =
+            when (page) {
+                PreferencesPage.ROOT -> stringResource(R.string.preferences)
+                PreferencesPage.GENERAL -> stringResource(R.string.settings_cat_general)
+                PreferencesPage.TERMINAL -> stringResource(R.string.settings_cat_terminal)
+                PreferencesPage.KEYBOARD -> stringResource(R.string.settings_cat_keyboard)
+            }
+        val backDesc = stringResource(R.string.settings_back_to_root)
+
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val contentMaxHeight = (maxHeight - 64.dp).coerceAtLeast(200.dp)
+            val contentMaxHeight = (maxHeight - 64.dp).coerceAtLeast(220.dp)
             Column(
                 frost
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    .imePadding()
                     .pointerInput(Unit) {
                         val touchSlop = viewConfiguration.touchSlop
                         awaitEachGesture {
@@ -149,10 +201,10 @@ internal fun PreferencesSheet(
                         active = isPullingHandle,
                         modifier = Modifier.testTag("Preferences drawer handle"),
                     )
-                    Row(
+                    Box(
                         Modifier.fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .padding(start = 16.dp, end = 4.dp)
+                            .padding(horizontal = 8.dp)
                             .pointerInput(Unit) {
                                 detectVerticalDragGestures(
                                     onDragStart = { pull?.start?.invoke() },
@@ -164,626 +216,921 @@ internal fun PreferencesSheet(
                                     },
                                 )
                             },
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (page != PreferencesPage.ROOT) {
+                            ChromeButton(
+                                ChromeIcon.LEFT,
+                                backDesc,
+                                modifier = Modifier.align(Alignment.CenterStart),
+                                onClick = { page = PreferencesPage.ROOT },
+                            )
+                        }
                         Text(
-                            stringResource(R.string.preferences),
-                            Modifier.weight(1f),
-                            style = SettingsType.row,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            pageTitle,
+                            modifier = Modifier.align(Alignment.Center),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         ChromeButton(
                             ChromeIcon.CLOSE,
                             stringResource(R.string.close_preferences),
+                            modifier = Modifier.align(Alignment.CenterEnd),
                             onClick = dismiss,
                         )
                     }
                 }
+
                 Box(Modifier.fillMaxWidth().testTag("Preferences body area")) {
+                    val rootScroll = rememberScrollState()
+                    val subScroll = rememberScrollState()
+                    LaunchedEffect(page) { if (page != PreferencesPage.ROOT) subScroll.scrollTo(0) }
                     Column(
                         Modifier.fillMaxWidth()
                             .heightIn(max = contentMaxHeight)
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(
+                                if (page == PreferencesPage.ROOT) rootScroll else subScroll,
+                            )
                             .padding(horizontal = 16.dp)
-                            .padding(top = 8.dp, bottom = 12.dp),
+                            .padding(top = 6.dp, bottom = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        SettingsSection(
-                            stringResource(R.string.section_display),
-                            compact = true,
-                        ) {
-                            SettingsRow(
-                                stringResource(R.string.language),
-                                when (language) {
-                                    "zh" -> stringResource(R.string.language_zh)
-                                    "en" -> stringResource(R.string.language_en)
-                                    else -> stringResource(R.string.language_system)
+                        val trimmedQuery = search.trim().lowercase(Locale.ROOT)
+                        if (page == PreferencesPage.ROOT && trimmedQuery.isNotEmpty()) {
+                            SettingsSearchResults(
+                                query = trimmedQuery,
+                                languageSummary = languageSummary,
+                                alertsStateLabel = alertsStateLabel,
+                                appearanceSummary = appearanceSummary,
+                                fontSummary = fontSummary,
+                                networkSummary = networkSummary,
+                                serverCount = serverCount,
+                                sshKeyCount = sshKeyCount,
+                                activeForwardCount = activeForwardCount,
+                                immersiveStatusBar = immersiveStatusBar,
+                                onImmersiveStatusBar = onImmersiveStatusBar,
+                                extendPadding = extendPadding,
+                                onExtendPadding = onExtendPadding,
+                                floatingTabs = floatingTabs,
+                                onFloatingTabs = onFloatingTabs,
+                                minimizeFloatingPanes = minimizeFloatingPanes,
+                                onMinimizeFloatingPanes = onMinimizeFloatingPanes,
+                                frostedEffectsEnabled = frostedEffectsEnabled,
+                                onFrostedEffects = onFrostedEffects,
+                                codexTitleAttention = codexTitleAttention,
+                                onCodexTitleAttention = onCodexTitleAttention,
+                                toolbarWithKeyboardOnly = toolbarWithKeyboardOnly,
+                                onToolbarWithKeyboardOnly = onToolbarWithKeyboardOnly,
+                                toolbarSystemColors = toolbarSystemColors,
+                                onToolbarSystemColors = onToolbarSystemColors,
+                                enterSubmits = enterSubmits,
+                                onEnterSubmits = onEnterSubmits,
+                                keyboardSuggestionsEnabled = keyboardSuggestionsEnabled,
+                                onKeyboardSuggestions = onKeyboardSuggestions,
+                                arrowJoystickEnabled = arrowJoystickEnabled,
+                                onArrowJoystick = onArrowJoystick,
+                                onLanguage = onLanguage,
+                                onAlerts = onAlerts,
+                                onServers = onServers,
+                                onAppearance = onAppearance,
+                                onFont = onFont,
+                                onNetwork = onNetwork,
+                                onSshKeys = onSshKeys,
+                                onPortForwards = onPortForwards,
+                                onToolbar = onToolbar,
+                                onControlItems = onControlItems,
+                                onNeovim = onNeovim,
+                                onAbout = onAbout,
+                                onOpenPage = { next ->
+                                    search = ""
+                                    page = next
                                 },
-                                SettingsGlyph.LANGUAGE,
-                                onLanguage,
                             )
-                            SettingsDivider()
-                            SettingsRow(
-                                stringResource(R.string.appearance),
-                                stringResource(R.string.appearance_detail),
-                                SettingsGlyph.APPEARANCE,
-                                onAppearance,
-                            )
-                            SettingsDivider()
-                            SettingsRow(
-                                stringResource(R.string.font_size),
-                                stringResource(R.string.font_size_detail),
-                                SettingsGlyph.FONT,
-                                onFont,
-                            )
-                            SettingsDivider()
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.compact_header_mode),
-                                    style = SettingsType.paneTitle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                PreferenceSegments(
-                                    CompactHeaderMode.entries,
-                                    compactHeaderMode,
-                                    { stringResource(it.labelRes) },
-                                    showCheck = true,
-                                    onSelect = onCompactHeaderMode,
-                                )
-                            }
-                            SettingsDivider()
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .toggleable(
-                                        immersiveStatusBar,
-                                        role = androidx.compose.ui.semantics.Role.Switch,
-                                        onValueChange = onImmersiveStatusBar,
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(
-                                    Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Text(
-                                        stringResource(R.string.immersive_mode),
-                                        style = SettingsType.row,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        stringResource(R.string.immersive_mode_detail),
-                                        style = SettingsType.detail,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(checked = immersiveStatusBar, onCheckedChange = null)
-                            }
-                            SettingsDivider()
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.terminal_padding),
-                                    style = SettingsType.row,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    stringResource(R.string.terminal_padding_detail),
-                                    style = SettingsType.detail,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    TerminalPadding.entries.forEach { option ->
-                                        val labelRes =
-                                            when (option) {
-                                                TerminalPadding.NONE ->
-                                                    R.string.terminal_padding_none
-                                                TerminalPadding.SMALL ->
-                                                    R.string.terminal_padding_small
-                                                TerminalPadding.NORMAL ->
-                                                    R.string.terminal_padding_normal
-                                            }
-                                        FilterChip(
-                                            selected = terminalPadding == option,
-                                            onClick = { onTerminalPadding(option) },
-                                            label = {
-                                                Text(
-                                                    stringResource(labelRes),
-                                                    style = SettingsType.row,
-                                                )
-                                            },
+                        } else {
+                            when (page) {
+                                PreferencesPage.ROOT -> {
+                                    PreferencesGroupCard {
+                                        CategoryRow(
+                                            label = stringResource(R.string.settings_cat_general),
+                                            icon = ChromeIcon.SETTINGS,
+                                            detail = languageSummary,
+                                            onClick = { page = PreferencesPage.GENERAL },
+                                        )
+                                        CategoryDivider()
+                                        CategoryRow(
+                                            label = stringResource(R.string.settings_cat_hosts),
+                                            icon = ChromeIcon.SERVER,
+                                            count = serverCount,
+                                            onClick = onServers,
+                                        )
+                                    }
+
+                                    PreferencesGroupCard {
+                                        CategoryRow(
+                                            label = stringResource(R.string.appearance),
+                                            icon = ChromeIcon.SUN,
+                                            detail = appearanceSummary.ifBlank { null },
+                                            onClick = onAppearance,
+                                        )
+                                    }
+
+                                    PreferencesGroupCard {
+                                        CategoryRow(
+                                            label = stringResource(R.string.settings_cat_terminal),
+                                            icon = ChromeIcon.SESSIONS,
+                                            detail = fontSummary.ifBlank { null },
+                                            onClick = { page = PreferencesPage.TERMINAL },
+                                        )
+                                        CategoryDivider()
+                                        CategoryRow(
+                                            label = stringResource(R.string.settings_cat_keyboard),
+                                            icon = ChromeIcon.KEYBOARD,
+                                            onClick = { page = PreferencesPage.KEYBOARD },
+                                        )
+                                    }
+
+                                    PreferencesGroupCard {
+                                        CategoryRow(
+                                            label = stringResource(R.string.network),
+                                            icon = ChromeIcon.SERVER,
+                                            detail = networkSummary.ifBlank { null },
+                                            onClick = onNetwork,
+                                        )
+                                        CategoryDivider()
+                                        CategoryRow(
+                                            label = stringResource(R.string.ssh_keys),
+                                            icon = ChromeIcon.COPY,
+                                            count = sshKeyCount.takeIf { it > 0 },
+                                            onClick = onSshKeys,
+                                        )
+                                        CategoryDivider()
+                                        CategoryRow(
+                                            label = stringResource(R.string.port_forwarding),
+                                            icon = ChromeIcon.PORT_FORWARD,
+                                            count = activeForwardCount.takeIf { it > 0 },
+                                            onClick = onPortForwards,
+                                        )
+                                    }
+
+                                    PreferencesGroupCard {
+                                        CategoryRow(
+                                            label = stringResource(R.string.about_rexling),
+                                            icon = ChromeIcon.MORE,
+                                            detail = BuildConfig.VERSION_NAME,
+                                            onClick = onAbout,
                                         )
                                     }
                                 }
-                            }
-                            SettingsDivider()
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .toggleable(
-                                        extendPadding,
-                                        role = androidx.compose.ui.semantics.Role.Switch,
-                                        onValueChange = onExtendPadding,
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(
-                                    Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Text(
-                                        stringResource(R.string.extend_padding),
-                                        style = SettingsType.row,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        stringResource(
-                                            if (extendPadding) R.string.extend_padding_detail_on
-                                            else R.string.extend_padding_detail_off,
-                                        ),
-                                        style = SettingsType.detail,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(checked = extendPadding, onCheckedChange = null)
-                            }
-                            SettingsDivider()
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.keep_screen_awake),
-                                    style = SettingsType.row,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    stringResource(R.string.keep_screen_awake_desc),
-                                    style = SettingsType.detail,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                KeepScreenAwake.entries.forEach { mode ->
-                                    Row(
-                                        Modifier.fillMaxWidth()
-                                            .selectable(
-                                                mode == keepScreenAwake,
-                                                role =
-                                                    androidx.compose.ui.semantics.Role.RadioButton,
+
+                                PreferencesPage.GENERAL -> {
+                                    PreferencesGroupCard {
+                                        CategoryRow(
+                                            label = stringResource(R.string.language),
+                                            icon = ChromeIcon.SETTINGS,
+                                            detail = languageSummary,
+                                            onClick = onLanguage,
+                                        )
+                                        CategoryDivider()
+                                        CategoryRow(
+                                            label = stringResource(R.string.background_alerts),
+                                            icon = ChromeIcon.EYE,
+                                            detail = alertsStateLabel,
+                                            onClick = onAlerts,
+                                        )
+                                    }
+
+                                    PreferencesGroupCard(
+                                        title = stringResource(R.string.keep_screen_awake),
+                                    ) {
+                                        KeepScreenAwake.entries.forEachIndexed { index, mode ->
+                                            if (index > 0) CategoryDivider(withIcon = false)
+                                            CleanRadioRow(
+                                                label = stringResource(mode.labelRes),
+                                                selected = mode == keepScreenAwake,
                                                 onClick = { onKeepScreenAwake(mode) },
                                             )
-                                            .padding(vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                        }
+                                    }
+
+                                    PreferencesGroupCard(
+                                        title = stringResource(R.string.port_conflict_title),
                                     ) {
-                                        RadioButton(
-                                            selected = mode == keepScreenAwake,
-                                            onClick = null,
-                                        )
-                                        Column(Modifier.padding(start = 8.dp)) {
-                                            Text(
-                                                stringResource(mode.labelRes),
-                                                style = SettingsType.row,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                stringResource(mode.detailRes),
-                                                style = SettingsType.detail,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        PortConflictPolicy.entries.forEachIndexed { index, choice ->
+                                            if (index > 0) CategoryDivider(withIcon = false)
+                                            CleanRadioRow(
+                                                label = stringResource(choice.labelRes),
+                                                selected = PortForwards.policy == choice,
+                                                onClick = { PortForwards.changePolicy(choice) },
                                             )
                                         }
                                     }
                                 }
-                            }
-                        }
-                        TabLayoutPreferences(
-                            tabLayouts,
-                            tabWidth,
-                            onTabLayout,
-                            floatingTabs,
-                            onFloatingTabs,
-                        )
-                        PaneLayoutPreferences(
-                            paneLayouts,
-                            paneOrientation,
-                            onPaneLayout,
-                            minimizeFloatingPanes,
-                            onMinimizeFloatingPanes,
-                        )
-                        SettingsSection(
-                            stringResource(R.string.section_keyboard),
-                            compact = true,
-                        ) {
-                            SettingsRow(
-                                stringResource(R.string.keyboard_toolbar),
-                                stringResource(R.string.keyboard_toolbar_detail),
-                                SettingsGlyph.COMMAND,
-                                onToolbar,
-                            )
-                            SettingsDivider()
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .toggleable(
-                                        toolbarWithKeyboardOnly,
-                                        role = androidx.compose.ui.semantics.Role.Switch,
-                                        onValueChange = onToolbarWithKeyboardOnly,
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(
-                                    Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Text(
-                                        stringResource(
-                                            R.string.show_toolbar_only_with_keyboard,
-                                        ),
-                                        style = SettingsType.row,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        stringResource(
-                                            R.string.show_toolbar_only_with_keyboard_desc,
-                                        ),
-                                        style = SettingsType.detail,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(
-                                    checked = toolbarWithKeyboardOnly,
-                                    onCheckedChange = null,
-                                )
-                            }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                SettingsDivider()
-                                Row(
-                                    Modifier.fillMaxWidth()
-                                        .toggleable(
-                                            toolbarSystemColors,
-                                            role = androidx.compose.ui.semantics.Role.Switch,
-                                            onValueChange = onToolbarSystemColors,
+
+                                PreferencesPage.TERMINAL -> {
+                                    PreferencesGroupCard {
+                                        CategoryRow(
+                                            label = stringResource(R.string.font_size),
+                                            icon = ChromeIcon.EDIT,
+                                            detail = fontSummary.ifBlank { null },
+                                            onClick = onFont,
                                         )
-                                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    Column(
-                                        Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                                    ) {
-                                        Text(
-                                            stringResource(R.string.toolbar_system_colors),
-                                            style = SettingsType.row,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        Text(
-                                            stringResource(R.string.toolbar_system_colors_detail),
-                                            style = SettingsType.detail,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Switch(
-                                        checked = toolbarSystemColors,
-                                        onCheckedChange = null,
-                                    )
-                                }
-                            }
-                            SettingsDivider()
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .toggleable(
-                                        keyboardSuggestionsEnabled,
-                                        role = androidx.compose.ui.semantics.Role.Switch,
-                                        onValueChange = onKeyboardSuggestions,
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.keyboard_suggestions),
-                                    Modifier.weight(1f),
-                                    style = SettingsType.row,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Switch(
-                                    checked = keyboardSuggestionsEnabled,
-                                    onCheckedChange = null,
-                                )
-                            }
-                            SettingsDivider()
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .toggleable(
-                                        arrowJoystickEnabled,
-                                        role = androidx.compose.ui.semantics.Role.Switch,
-                                        onValueChange = onArrowJoystick,
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(
-                                    Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Text(
-                                        stringResource(R.string.use_joystick),
-                                        style = SettingsType.row,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        stringResource(
-                                            if (arrowJoystickEnabled)
-                                                R.string.use_joystick_detail_on
-                                            else R.string.use_joystick_detail_off,
-                                        ),
-                                        style = SettingsType.detail,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(checked = arrowJoystickEnabled, onCheckedChange = null)
-                            }
-                            SettingsDivider()
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .toggleable(
-                                        enterSubmits,
-                                        role = androidx.compose.ui.semantics.Role.Switch,
-                                        onValueChange = onEnterSubmits,
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(
-                                    Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Text(
-                                        stringResource(R.string.keyboard_enter_sends),
-                                        style = SettingsType.row,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        stringResource(
-                                            if (enterSubmits)
-                                                R.string.keyboard_enter_sends_detail_on
-                                            else R.string.keyboard_enter_sends_detail_off,
-                                        ),
-                                        style = SettingsType.detail,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(checked = enterSubmits, onCheckedChange = null)
-                            }
-                            SettingsDivider()
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.ctrl_shortcuts),
-                                    style = SettingsType.paneTitle,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    stringResource(R.string.ctrl_shortcuts_detail),
-                                    style = SettingsType.detail,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                PreferenceSegments(
-                                    ControlShortcutGesture.entries,
-                                    shortcutGesture,
-                                    {
-                                        if (it == ControlShortcutGesture.HOLD)
-                                            stringResource(R.string.ctrl_gesture_hold)
-                                        else stringResource(R.string.ctrl_gesture_double_tap)
-                                    },
-                                    showCheck = true,
-                                    onSelect = onShortcutGesture,
-                                )
-                            }
-                            SettingsDivider()
-                            SettingsRow(
-                                stringResource(R.string.ctrl_shortcut_buttons),
-                                stringResource(R.string.ctrl_shortcut_buttons_detail),
-                                SettingsGlyph.COMMAND,
-                                onControlItems,
-                            )
-                            SettingsDivider()
-                            SettingsRow(
-                                stringResource(R.string.neovim_shortcuts),
-                                stringResource(R.string.neovim_shortcuts_detail),
-                                SettingsGlyph.COMMAND,
-                                onNeovim,
-                            )
-                        }
-                        SettingsSection(
-                            stringResource(R.string.section_connections),
-                            compact = true,
-                        ) {
-                            SettingsRow(
-                                stringResource(R.string.network),
-                                stringResource(R.string.network_detail),
-                                SettingsGlyph.NETWORK,
-                                onNetwork,
-                            )
-                            SettingsDivider()
-                            SettingsRow(
-                                stringResource(R.string.ssh_keys),
-                                stringResource(R.string.ssh_keys_detail),
-                                SettingsGlyph.KEY,
-                                onSshKeys,
-                            )
-                            SettingsDivider()
-                            SettingsRow(
-                                stringResource(R.string.background_alerts),
-                                stringResource(R.string.background_alerts_detail),
-                                SettingsGlyph.ALERTS,
-                                onAlerts,
-                            )
-                        }
-                        SettingsSection(
-                            stringResource(R.string.section_port_forwarding),
-                            compact = true,
-                        ) {
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.port_conflict_title),
-                                    style = SettingsType.row,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    stringResource(R.string.port_conflict_desc),
-                                    style = SettingsType.detail,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                PortConflictPolicy.entries.forEach { choice ->
-                                    Row(
-                                        Modifier.fillMaxWidth()
-                                            .selectable(
-                                                PortForwards.policy == choice,
-                                                role =
-                                                    androidx.compose.ui.semantics.Role.RadioButton,
-                                                onClick = { PortForwards.changePolicy(choice) },
-                                            )
-                                            .padding(vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RadioButton(
-                                            selected = PortForwards.policy == choice,
-                                            onClick = null,
-                                        )
-                                        Text(
-                                            stringResource(choice.labelRes),
-                                            Modifier.padding(start = 8.dp),
-                                            style = SettingsType.row,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        SettingsSection(
-                            stringResource(R.string.section_experimental),
-                            compact = true,
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .toggleable(
-                                        value = codexTitleAttention,
-                                        role = androidx.compose.ui.semantics.Role.Switch,
-                                        onValueChange = onCodexTitleAttention,
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(
-                                    Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Text(
-                                        stringResource(R.string.codex_title_attention),
-                                        style = SettingsType.row,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        stringResource(R.string.codex_title_attention_detail),
-                                        style = SettingsType.detail,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(checked = codexTitleAttention, onCheckedChange = null)
-                            }
-                            SettingsDivider()
-                            Row(
-                                Modifier.fillMaxWidth()
-                                    .toggleable(
-                                        value = frostedEffectsEnabled,
-                                        role = androidx.compose.ui.semantics.Role.Switch,
-                                        onValueChange = onFrostedEffects,
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(
-                                    Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Text(
-                                        stringResource(R.string.frosted_effects),
-                                        style = SettingsType.row,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        stringResource(R.string.frosted_effects_detail),
-                                        style = SettingsType.detail,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Switch(checked = frostedEffectsEnabled, onCheckedChange = null)
-                            }
-                            SettingsDivider()
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    stringResource(R.string.predictive_echo),
-                                    style = SettingsType.row,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    stringResource(R.string.predictive_echo_summary),
-                                    style = SettingsType.detail,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    PredictiveEcho.entries.forEach { mode ->
-                                        FilterChip(
-                                            selected = predictiveEcho == mode,
-                                            onClick = { onPredictiveEcho(mode) },
-                                            label = {
-                                                Text(
-                                                    stringResource(mode.labelRes),
-                                                    style = SettingsType.row,
+                                        CategoryDivider(withIcon = false)
+                                        SegmentedSettingRow(
+                                            title = stringResource(R.string.terminal_padding),
+                                            options = TerminalPadding.entries,
+                                            selected = terminalPadding,
+                                            label = { option ->
+                                                stringResource(
+                                                    when (option) {
+                                                        TerminalPadding.NONE ->
+                                                            R.string.terminal_padding_none
+                                                        TerminalPadding.SMALL ->
+                                                            R.string.terminal_padding_small
+                                                        TerminalPadding.NORMAL ->
+                                                            R.string.terminal_padding_normal
+                                                    },
                                                 )
                                             },
+                                            onSelect = onTerminalPadding,
+                                        )
+                                        CategoryDivider(withIcon = false)
+                                        CleanSwitchRow(
+                                            label = stringResource(R.string.extend_padding),
+                                            checked = extendPadding,
+                                            onChange = onExtendPadding,
+                                        )
+                                    }
+
+                                    PreferencesGroupCard {
+                                        SegmentedSettingRow(
+                                            title = stringResource(R.string.compact_header_mode),
+                                            options = CompactHeaderMode.entries,
+                                            selected = compactHeaderMode,
+                                            label = { stringResource(it.labelRes) },
+                                            onSelect = onCompactHeaderMode,
+                                        )
+                                        CategoryDivider(withIcon = false)
+                                        CleanSwitchRow(
+                                            label = stringResource(R.string.immersive_mode),
+                                            checked = immersiveStatusBar,
+                                            onChange = onImmersiveStatusBar,
+                                        )
+                                        CategoryDivider(withIcon = false)
+                                        CleanSwitchRow(
+                                            label = stringResource(R.string.frosted_effects),
+                                            checked = frostedEffectsEnabled,
+                                            onChange = onFrostedEffects,
+                                        )
+                                    }
+
+                                    TabLayoutPreferences(
+                                        layouts = tabLayouts,
+                                        window = tabWidth,
+                                        onChange = onTabLayout,
+                                        floatingTabs = floatingTabs,
+                                        onFloatingTabs = onFloatingTabs,
+                                    )
+
+                                    PaneLayoutPreferences(
+                                        layouts = paneLayouts,
+                                        current = paneOrientation,
+                                        onChange = onPaneLayout,
+                                        minimizeFloatingPanes = minimizeFloatingPanes,
+                                        onMinimizeFloatingPanes = onMinimizeFloatingPanes,
+                                    )
+
+                                    PreferencesGroupCard(
+                                        title = stringResource(R.string.section_experimental),
+                                    ) {
+                                        SegmentedSettingRow(
+                                            title = stringResource(R.string.predictive_echo),
+                                            options = PredictiveEcho.entries,
+                                            selected = predictiveEcho,
+                                            label = { stringResource(it.labelRes) },
+                                            onSelect = onPredictiveEcho,
+                                        )
+                                        CategoryDivider(withIcon = false)
+                                        CleanSwitchRow(
+                                            label = stringResource(R.string.codex_title_attention),
+                                            checked = codexTitleAttention,
+                                            onChange = onCodexTitleAttention,
+                                        )
+                                    }
+                                }
+
+                                PreferencesPage.KEYBOARD -> {
+                                    PreferencesGroupCard {
+                                        CategoryRow(
+                                            label = stringResource(R.string.keyboard_toolbar),
+                                            icon = ChromeIcon.KEYBOARD,
+                                            onClick = onToolbar,
+                                        )
+                                        CategoryDivider(withIcon = false)
+                                        CleanSwitchRow(
+                                            label =
+                                                stringResource(
+                                                    R.string.show_toolbar_only_with_keyboard,
+                                                ),
+                                            checked = toolbarWithKeyboardOnly,
+                                            onChange = onToolbarWithKeyboardOnly,
+                                        )
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                            CategoryDivider(withIcon = false)
+                                            CleanSwitchRow(
+                                                label =
+                                                    stringResource(R.string.toolbar_system_colors),
+                                                checked = toolbarSystemColors,
+                                                onChange = onToolbarSystemColors,
+                                            )
+                                        }
+                                    }
+
+                                    PreferencesGroupCard {
+                                        CleanSwitchRow(
+                                            label = stringResource(R.string.keyboard_enter_sends),
+                                            checked = enterSubmits,
+                                            onChange = onEnterSubmits,
+                                        )
+                                        CategoryDivider(withIcon = false)
+                                        CleanSwitchRow(
+                                            label = stringResource(R.string.keyboard_suggestions),
+                                            checked = keyboardSuggestionsEnabled,
+                                            onChange = onKeyboardSuggestions,
+                                        )
+                                        CategoryDivider(withIcon = false)
+                                        CleanSwitchRow(
+                                            label = stringResource(R.string.use_joystick),
+                                            checked = arrowJoystickEnabled,
+                                            onChange = onArrowJoystick,
+                                        )
+                                    }
+
+                                    PreferencesGroupCard {
+                                        SegmentedSettingRow(
+                                            title = stringResource(R.string.ctrl_shortcuts),
+                                            options = ControlShortcutGesture.entries,
+                                            selected = shortcutGesture,
+                                            label = {
+                                                if (it == ControlShortcutGesture.HOLD)
+                                                    stringResource(R.string.ctrl_gesture_hold)
+                                                else
+                                                    stringResource(R.string.ctrl_gesture_double_tap)
+                                            },
+                                            onSelect = onShortcutGesture,
+                                        )
+                                        CategoryDivider(withIcon = false)
+                                        CategoryRow(
+                                            label = stringResource(R.string.ctrl_shortcut_buttons),
+                                            icon = ChromeIcon.CONTROL,
+                                            onClick = onControlItems,
+                                        )
+                                        CategoryDivider()
+                                        CategoryRow(
+                                            label = stringResource(R.string.neovim_shortcuts),
+                                            icon = ChromeIcon.ESCAPE,
+                                            onClick = onNeovim,
                                         )
                                     }
                                 }
                             }
                         }
-                        SettingsSection(stringResource(R.string.section_app), compact = true) {
-                            SettingsRow(
-                                stringResource(R.string.about_rexling),
-                                stringResource(R.string.about_rexling_detail),
-                                SettingsGlyph.INFO,
-                                onAbout,
+
+                        if (page == PreferencesPage.ROOT) {
+                            Spacer(Modifier.height(2.dp))
+                            SettingsSearchField(
+                                query = search,
+                                onQueryChange = { search = it },
                             )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val clearLabel = stringResource(R.string.home_clear_search)
+    Row(
+        Modifier.fillMaxWidth()
+            .height(48.dp)
+            .clip(RexTokens.shape.pill)
+            .background(scheme.surface)
+            .border(0.5.dp, scheme.outlineVariant, RexTokens.shape.pill)
+            .padding(horizontal = 14.dp)
+            .testTag("Preferences search field"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(18.dp), scheme.onSurfaceVariant)
+        Spacer(Modifier.width(10.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text(
+                    stringResource(R.string.settings_search_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
+                cursorBrush = SolidColor(scheme.primary),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (query.isNotEmpty()) {
+            IconButton(
+                onClick = { onQueryChange("") },
+                modifier = Modifier.size(32.dp).semantics { contentDescription = clearLabel },
+            ) {
+                ChromeSymbol(ChromeIcon.CLOSE, Modifier.size(16.dp), scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSearchResults(
+    query: String,
+    languageSummary: String,
+    alertsStateLabel: String,
+    appearanceSummary: String,
+    fontSummary: String,
+    networkSummary: String,
+    serverCount: Int,
+    sshKeyCount: Int,
+    activeForwardCount: Int,
+    immersiveStatusBar: Boolean,
+    onImmersiveStatusBar: (Boolean) -> Unit,
+    extendPadding: Boolean,
+    onExtendPadding: (Boolean) -> Unit,
+    floatingTabs: Boolean,
+    onFloatingTabs: (Boolean) -> Unit,
+    minimizeFloatingPanes: Boolean,
+    onMinimizeFloatingPanes: (Boolean) -> Unit,
+    frostedEffectsEnabled: Boolean,
+    onFrostedEffects: (Boolean) -> Unit,
+    codexTitleAttention: Boolean,
+    onCodexTitleAttention: (Boolean) -> Unit,
+    toolbarWithKeyboardOnly: Boolean,
+    onToolbarWithKeyboardOnly: (Boolean) -> Unit,
+    toolbarSystemColors: Boolean,
+    onToolbarSystemColors: (Boolean) -> Unit,
+    enterSubmits: Boolean,
+    onEnterSubmits: (Boolean) -> Unit,
+    keyboardSuggestionsEnabled: Boolean,
+    onKeyboardSuggestions: (Boolean) -> Unit,
+    arrowJoystickEnabled: Boolean,
+    onArrowJoystick: (Boolean) -> Unit,
+    onLanguage: () -> Unit,
+    onAlerts: () -> Unit,
+    onServers: () -> Unit,
+    onAppearance: () -> Unit,
+    onFont: () -> Unit,
+    onNetwork: () -> Unit,
+    onSshKeys: () -> Unit,
+    onPortForwards: () -> Unit,
+    onToolbar: () -> Unit,
+    onControlItems: () -> Unit,
+    onNeovim: () -> Unit,
+    onAbout: () -> Unit,
+    onOpenPage: (PreferencesPage) -> Unit,
+) {
+    val languageLabel = stringResource(R.string.language)
+    val alertsLabel = stringResource(R.string.background_alerts)
+    val awakeLabel = stringResource(R.string.keep_screen_awake)
+    val hostsLabel = stringResource(R.string.settings_cat_hosts)
+    val appearanceLabel = stringResource(R.string.appearance)
+    val fontLabel = stringResource(R.string.font_size)
+    val paddingLabel = stringResource(R.string.terminal_padding)
+    val extendPaddingLabel = stringResource(R.string.extend_padding)
+    val compactHeaderLabel = stringResource(R.string.compact_header_mode)
+    val immersiveLabel = stringResource(R.string.immersive_mode)
+    val frostedLabel = stringResource(R.string.frosted_effects)
+    val floatingTabLabel = stringResource(R.string.tab_floating)
+    val minimizeFloatingLabel = stringResource(R.string.minimize_floating_panes)
+    val echoLabel = stringResource(R.string.predictive_echo)
+    val codexLabel = stringResource(R.string.codex_title_attention)
+    val networkLabel = stringResource(R.string.network)
+    val sshLabel = stringResource(R.string.ssh_keys)
+    val forwardsLabel = stringResource(R.string.port_forwarding)
+    val toolbarLabel = stringResource(R.string.keyboard_toolbar)
+    val autoHideToolbarLabel = stringResource(R.string.show_toolbar_only_with_keyboard)
+    val toolbarColorsLabel = stringResource(R.string.toolbar_system_colors)
+    val enterLabel = stringResource(R.string.keyboard_enter_sends)
+    val suggestionsLabel = stringResource(R.string.keyboard_suggestions)
+    val joystickLabel = stringResource(R.string.use_joystick)
+    val ctrlButtonsLabel = stringResource(R.string.ctrl_shortcut_buttons)
+    val neovimLabel = stringResource(R.string.neovim_shortcuts)
+    val aboutLabel = stringResource(R.string.about_rexling)
+
+    val catalog = buildList {
+        add(
+            SearchableSettingEntry("$languageLabel language locale 语言 中文 english") {
+                CategoryRow(
+                    languageLabel,
+                    ChromeIcon.SETTINGS,
+                    detail = languageSummary,
+                    onClick = onLanguage,
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$alertsLabel alerts notifications 提醒 通知 后台") {
+                CategoryRow(
+                    alertsLabel,
+                    ChromeIcon.EYE,
+                    detail = alertsStateLabel,
+                    onClick = onAlerts,
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$awakeLabel screen awake 常亮 屏幕") {
+                CategoryRow(
+                    awakeLabel,
+                    ChromeIcon.SUN,
+                    onClick = { onOpenPage(PreferencesPage.GENERAL) },
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$hostsLabel servers hosts 主机 服务器 qr") {
+                CategoryRow(hostsLabel, ChromeIcon.SERVER, count = serverCount, onClick = onServers)
+            },
+        )
+        add(
+            SearchableSettingEntry("$appearanceLabel theme dark light 外观 主题 深色 浅色 配色") {
+                CategoryRow(
+                    appearanceLabel,
+                    ChromeIcon.SUN,
+                    detail = appearanceSummary.ifBlank { null },
+                    onClick = onAppearance,
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$fontLabel font text size 字号 字体") {
+                CategoryRow(
+                    fontLabel,
+                    ChromeIcon.EDIT,
+                    detail = fontSummary.ifBlank { null },
+                    onClick = onFont,
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$paddingLabel padding margin 边距 内边距") {
+                CategoryRow(
+                    paddingLabel,
+                    ChromeIcon.SESSIONS,
+                    onClick = { onOpenPage(PreferencesPage.TERMINAL) },
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$extendPaddingLabel extend padding 延伸 边缘") {
+                CleanSwitchRow(extendPaddingLabel, extendPadding, onExtendPadding)
+            },
+        )
+        add(
+            SearchableSettingEntry("$compactHeaderLabel header compact 紧凑 顶栏 标题栏") {
+                CategoryRow(
+                    compactHeaderLabel,
+                    ChromeIcon.SESSIONS,
+                    onClick = { onOpenPage(PreferencesPage.TERMINAL) },
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$immersiveLabel immersive status bar 沉浸 状态栏") {
+                CleanSwitchRow(immersiveLabel, immersiveStatusBar, onImmersiveStatusBar)
+            },
+        )
+        add(
+            SearchableSettingEntry("$frostedLabel frosted blur glass 磨砂 毛玻璃 模糊") {
+                CleanSwitchRow(frostedLabel, frostedEffectsEnabled, onFrostedEffects)
+            },
+        )
+        add(
+            SearchableSettingEntry("$floatingTabLabel floating tabs rail 悬浮 标签栏") {
+                CleanSwitchRow(floatingTabLabel, floatingTabs, onFloatingTabs)
+            },
+        )
+        add(
+            SearchableSettingEntry("$minimizeFloatingLabel floating panes dock 浮动 窗格 最小化") {
+                CleanSwitchRow(
+                    minimizeFloatingLabel,
+                    minimizeFloatingPanes,
+                    onMinimizeFloatingPanes,
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$echoLabel predictive echo latency 预测 回显 延迟") {
+                CategoryRow(
+                    echoLabel,
+                    ChromeIcon.SESSIONS,
+                    onClick = { onOpenPage(PreferencesPage.TERMINAL) },
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$codexLabel codex attention 实验") {
+                CleanSwitchRow(codexLabel, codexTitleAttention, onCodexTitleAttention)
+            },
+        )
+        add(
+            SearchableSettingEntry("$networkLabel tailscale vpn headscale 网络 路由") {
+                CategoryRow(
+                    networkLabel,
+                    ChromeIcon.SERVER,
+                    detail = networkSummary.ifBlank { null },
+                    onClick = onNetwork,
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$sshLabel ssh key 私钥 密钥") {
+                CategoryRow(
+                    sshLabel,
+                    ChromeIcon.COPY,
+                    count = sshKeyCount.takeIf { it > 0 },
+                    onClick = onSshKeys,
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$forwardsLabel port forward 端口 转发") {
+                CategoryRow(
+                    forwardsLabel,
+                    ChromeIcon.PORT_FORWARD,
+                    count = activeForwardCount.takeIf { it > 0 },
+                    onClick = onPortForwards,
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry("$toolbarLabel keyboard toolbar 键盘 工具栏 按键") {
+                CategoryRow(toolbarLabel, ChromeIcon.KEYBOARD, onClick = onToolbar)
+            },
+        )
+        add(
+            SearchableSettingEntry("$autoHideToolbarLabel auto hide toolbar 自动隐藏 工具栏") {
+                CleanSwitchRow(
+                    autoHideToolbarLabel,
+                    toolbarWithKeyboardOnly,
+                    onToolbarWithKeyboardOnly,
+                )
+            },
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(
+                SearchableSettingEntry("$toolbarColorsLabel toolbar system colors 系统配色") {
+                    CleanSwitchRow(toolbarColorsLabel, toolbarSystemColors, onToolbarSystemColors)
+                },
+            )
+        }
+        add(
+            SearchableSettingEntry("$enterLabel enter submit send 回车 发送") {
+                CleanSwitchRow(enterLabel, enterSubmits, onEnterSubmits)
+            },
+        )
+        add(
+            SearchableSettingEntry("$suggestionsLabel gboard suggestions 候选词 纠错 联想") {
+                CleanSwitchRow(suggestionsLabel, keyboardSuggestionsEnabled, onKeyboardSuggestions)
+            },
+        )
+        add(
+            SearchableSettingEntry("$joystickLabel arrow joystick 方向键 摇杆") {
+                CleanSwitchRow(joystickLabel, arrowJoystickEnabled, onArrowJoystick)
+            },
+        )
+        add(
+            SearchableSettingEntry("$ctrlButtonsLabel ctrl control shortcuts 快捷键 组合键") {
+                CategoryRow(ctrlButtonsLabel, ChromeIcon.CONTROL, onClick = onControlItems)
+            },
+        )
+        add(
+            SearchableSettingEntry("$neovimLabel neovim vim wheel 转盘 快捷菜单") {
+                CategoryRow(neovimLabel, ChromeIcon.ESCAPE, onClick = onNeovim)
+            },
+        )
+        add(
+            SearchableSettingEntry("$aboutLabel about version build 关于 版本") {
+                CategoryRow(
+                    aboutLabel,
+                    ChromeIcon.MORE,
+                    detail = BuildConfig.VERSION_NAME,
+                    onClick = onAbout,
+                )
+            },
+        )
+    }
+
+    val matches = catalog.filter { it.keywords.lowercase(Locale.ROOT).contains(query) }
+    if (matches.isEmpty()) {
+        Text(
+            stringResource(R.string.settings_no_matches),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 20.dp),
+        )
+    } else {
+        PreferencesGroupCard {
+            matches.forEachIndexed { index, item ->
+                if (index > 0) CategoryDivider(withIcon = false)
+                item.render()
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreferencesGroupCard(
+    title: String? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (title != null) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 14.dp, top = 2.dp),
+            )
+        }
+        Surface(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = scheme.surface,
+            border = BorderStroke(0.5.dp, scheme.outlineVariant),
+        ) {
+            Column(Modifier.fillMaxWidth(), content = content)
+        }
+    }
+}
+
+@Composable
+private fun CategoryDivider(withIcon: Boolean = true) {
+    Box(
+        Modifier.padding(start = if (withIcon) 52.dp else 16.dp)
+            .fillMaxWidth()
+            .height(0.5.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant),
+    )
+}
+
+@Composable
+private fun CategoryRow(
+    label: String,
+    icon: ChromeIcon,
+    detail: String? = null,
+    count: Int? = null,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ChromeSymbol(icon, Modifier.size(20.dp), scheme.onSurfaceVariant)
+        Spacer(Modifier.width(16.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (count != null) {
+            Box(
+                Modifier.clip(CircleShape)
+                    .background(scheme.surfaceContainerHigh)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    count.toString(),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+        } else if (detail != null) {
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 156.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        ChromeSymbol(ChromeIcon.RIGHT, Modifier.size(16.dp), scheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun CleanSwitchRow(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onChange,
+            )
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = scheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
+private fun CleanRadioRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = scheme.onSurface,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            ChromeSymbol(ChromeIcon.CHECK, Modifier.size(18.dp), scheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun <T> SegmentedSettingRow(
+    title: String,
+    options: List<T>,
+    selected: T,
+    label: @Composable (T) -> String,
+    onSelect: (T) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        PreferenceSegments(
+            options = options,
+            selected = selected,
+            label = label,
+            showCheck = true,
+            onSelect = onSelect,
+        )
     }
 }
 
@@ -807,52 +1154,20 @@ internal fun LanguageSheet(
                 .padding(top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SettingsSection(stringResource(R.string.language), compact = true) {
+            PreferencesGroupCard {
                 val options =
                     listOf(
-                        Triple("system", R.string.language_system, R.string.language_system_detail),
-                        Triple("zh", R.string.language_zh, R.string.language_zh_native),
-                        Triple("en", R.string.language_en, R.string.language_en_native),
+                        "system" to R.string.language_system,
+                        "zh" to R.string.language_zh,
+                        "en" to R.string.language_en,
                     )
-                options.forEachIndexed { index, (key, labelRes, detailRes) ->
-                    if (index > 0) SettingsDivider()
-                    val active = language == key
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .selectable(
-                                selected = active,
-                                role = androidx.compose.ui.semantics.Role.RadioButton,
-                                onClick = { onLanguage(key) },
-                            )
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RadioButton(selected = active, onClick = null)
-                        Column(
-                            Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                stringResource(labelRes),
-                                style = SettingsType.row,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                stringResource(detailRes),
-                                style = SettingsType.detail,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (active) {
-                            ChromeSymbol(
-                                ChromeIcon.ENTER,
-                                Modifier.size(16.dp),
-                                MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
+                options.forEachIndexed { index, (key, labelRes) ->
+                    if (index > 0) CategoryDivider(withIcon = false)
+                    CleanRadioRow(
+                        label = stringResource(labelRes),
+                        selected = language == key,
+                        onClick = { onLanguage(key) },
+                    )
                 }
             }
         }
@@ -879,7 +1194,6 @@ private fun TabLayoutPreferences(
     var editing by rememberSaveable(current) { mutableStateOf<TabWidthClass?>(current) }
     PreferenceProfiles(
         stringResource(R.string.tabs_by_window_width),
-        stringResource(R.string.tabs_by_window_width_detail),
         Modifier.testTag("Tab width profiles"),
     ) {
         TabWidthClass.entries.forEachIndexed { index, profile ->
@@ -895,31 +1209,11 @@ private fun TabLayoutPreferences(
             )
         }
         ProfileDivider()
-        Row(
-            Modifier.fillMaxWidth()
-                .toggleable(
-                    value = floatingTabs,
-                    role = Role.Switch,
-                    onValueChange = onFloatingTabs,
-                )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    stringResource(R.string.tab_floating),
-                    style = SettingsType.paneTitle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    stringResource(R.string.tab_floating_detail),
-                    style = SettingsType.detail,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(checked = floatingTabs, onCheckedChange = null)
-        }
+        CleanSwitchRow(
+            label = stringResource(R.string.tab_floating),
+            checked = floatingTabs,
+            onChange = onFloatingTabs,
+        )
     }
 }
 
@@ -932,10 +1226,7 @@ private fun PaneLayoutPreferences(
     onMinimizeFloatingPanes: (Boolean) -> Unit,
 ) {
     var editing by rememberSaveable(current) { mutableStateOf<PaneOrientation?>(current) }
-    PreferenceProfiles(
-        stringResource(R.string.panes_by_orientation),
-        stringResource(R.string.panes_by_orientation_detail),
-    ) {
+    PreferenceProfiles(stringResource(R.string.panes_by_orientation)) {
         PaneOrientation.entries.forEachIndexed { index, orientation ->
             if (index > 0) ProfileDivider()
             val multiple = layouts[orientation] == true
@@ -958,31 +1249,11 @@ private fun PaneLayoutPreferences(
             }
         }
         ProfileDivider()
-        Row(
-            Modifier.fillMaxWidth()
-                .toggleable(
-                    minimizeFloatingPanes,
-                    role = Role.Switch,
-                    onValueChange = onMinimizeFloatingPanes,
-                )
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    stringResource(R.string.minimize_floating_panes),
-                    style = SettingsType.paneTitle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    stringResource(R.string.minimize_floating_panes_detail),
-                    style = SettingsType.detail,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(checked = minimizeFloatingPanes, onCheckedChange = null)
-        }
+        CleanSwitchRow(
+            label = stringResource(R.string.minimize_floating_panes),
+            checked = minimizeFloatingPanes,
+            onChange = onMinimizeFloatingPanes,
+        )
     }
 }
 
@@ -993,43 +1264,32 @@ private fun paneLayoutLabel(multiple: Boolean) =
 @Composable
 private fun PreferenceProfiles(
     title: String,
-    description: String,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val border = tintOver(colors.outlineVariant, colors.surface, .65f)
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = colors.surface,
-        border = BorderStroke(.5.dp, border),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Column(
-                Modifier.padding(horizontal = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(title, style = SettingsType.paneTitle, color = colors.primary)
-                Text(description, style = SettingsType.detail, color = colors.onSurfaceVariant)
-            }
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = tintOver(colors.surfaceVariant, colors.surface, .25f),
-                border = BorderStroke(.5.dp, border),
-            ) {
-                Column(Modifier.fillMaxWidth(), content = content)
-            }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
+            modifier = Modifier.padding(start = 14.dp, top = 2.dp),
+        )
+        Surface(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            color = colors.surface,
+            border = BorderStroke(0.5.dp, colors.outlineVariant),
+        ) {
+            Column(Modifier.fillMaxWidth(), content = content)
         }
     }
 }
 
 @Composable
 private fun ProfileDivider() {
-    val colors = MaterialTheme.colorScheme
-    HorizontalDivider(
-        thickness = .5.dp,
-        color = tintOver(colors.outlineVariant, colors.surface, .65f),
+    Box(
+        Modifier.fillMaxWidth().height(0.5.dp).background(MaterialTheme.colorScheme.outlineVariant),
     )
 }
 
@@ -1043,14 +1303,6 @@ private fun TabLayoutProfile(
     onToggle: () -> Unit,
     onChange: (TabBarLayout) -> Unit,
 ) {
-    val description =
-        stringResource(
-            when (profile) {
-                TabWidthClass.NARROW -> R.string.tab_width_narrow_devices
-                TabWidthClass.MEDIUM -> R.string.tab_width_medium_devices
-                TabWidthClass.WIDE -> R.string.tab_width_wide_devices
-            },
-        )
     val summary =
         if (layout.side)
             stringResource(
@@ -1065,7 +1317,6 @@ private fun TabLayoutProfile(
         current,
         expanded,
         onToggle,
-        description,
         icon = { TabWidthGlyph(profile, expanded) },
     ) {
         val range = stringResource(profile.rangeRes)
@@ -1105,7 +1356,6 @@ private fun PreferenceProfile(
     current: Boolean,
     expanded: Boolean,
     onToggle: () -> Unit,
-    description: String? = null,
     icon: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -1115,15 +1365,19 @@ private fun PreferenceProfile(
             if (expanded) R.string.a11y_state_expanded else R.string.a11y_state_collapsed,
         )
     Column(
-        Modifier.fillMaxWidth().background(if (expanded) colors.surface else Color.Transparent),
+        Modifier.fillMaxWidth()
+            .background(
+                if (expanded) tintOver(colors.primary, colors.surface, 0.04f)
+                else Color.Transparent,
+            ),
     ) {
         Row(
             Modifier.fillMaxWidth()
                 .clickable(role = Role.Button, onClick = onToggle)
                 .semantics { stateDescription = stateLabel }
-                .padding(horizontal = 12.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             icon()
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1145,9 +1399,6 @@ private fun PreferenceProfile(
                             )
                         }
                 }
-                description?.let {
-                    Text(it, style = SettingsType.detail, color = colors.onSurfaceVariant)
-                }
                 if (!expanded)
                     Text(summary, style = SettingsType.paneDetail, color = colors.onSurfaceVariant)
             }
@@ -1159,7 +1410,7 @@ private fun PreferenceProfile(
         }
         if (expanded)
             Column(
-                Modifier.fillMaxWidth().padding(start = 62.dp, end = 12.dp, bottom = 12.dp),
+                Modifier.fillMaxWidth().padding(start = 66.dp, end = 14.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 content = content,
             )

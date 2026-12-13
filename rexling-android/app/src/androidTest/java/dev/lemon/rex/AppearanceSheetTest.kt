@@ -240,6 +240,7 @@ class AppearanceSheetTest {
                     { gesture.value = it },
                     arrowJoystickEnabled = joystick.value,
                     onArrowJoystick = { joystick.value = it },
+                    initialPage = PreferencesPage.KEYBOARD,
                 )
             }
         }
@@ -257,7 +258,6 @@ class AppearanceSheetTest {
             .assertIsOn()
             .performClick()
             .assertIsOff()
-        ui.onNodeWithText(appString(R.string.use_joystick_detail_off)).assertIsDisplayed()
         ui.runOnIdle { assertFalse(joystick.value) }
     }
 

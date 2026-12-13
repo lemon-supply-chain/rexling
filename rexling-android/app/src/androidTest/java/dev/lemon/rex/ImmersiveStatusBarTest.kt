@@ -22,7 +22,8 @@ class ImmersiveStatusBarTest {
         val prefs = context.getSharedPreferences("rex", 0)
         val key = "immersive_status_bar"
         val saved = prefs.getBoolean(key, false).takeIf { prefs.contains(key) }
-        prefs.edit().remove(key).commit()
+        val savedRoute = prefs.getString("initial_route", null)
+        prefs.edit().remove(key).putString("initial_route", "PANEL").commit()
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 waitForStatusBar(scenario, visible = true)
@@ -53,7 +54,11 @@ class ImmersiveStatusBarTest {
         } finally {
             prefs
                 .edit()
-                .apply { if (saved == null) remove(key) else putBoolean(key, saved) }
+                .apply {
+                    if (saved == null) remove(key) else putBoolean(key, saved)
+                    if (savedRoute == null) remove("initial_route")
+                    else putString("initial_route", savedRoute)
+                }
                 .commit()
         }
     }
@@ -61,6 +66,7 @@ class ImmersiveStatusBarTest {
     private fun showPreferences(): SemanticsNodeInteraction {
         ui.onNodeWithContentDescription(appString(R.string.terminal_menu)).performClick()
         ui.onNodeWithContentDescription(appString(R.string.preferences)).performClick()
+        ui.onNodeWithText(appString(R.string.settings_cat_terminal)).performClick()
         return ui.onNodeWithText(appString(R.string.immersive_mode)).performScrollTo()
     }
 

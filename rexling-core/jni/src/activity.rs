@@ -63,7 +63,7 @@ pub fn records(
         let app=record["effective_app"].as_str().or(record["app"].as_str()).or(owner["name"].as_str()).unwrap_or("");
         let label=plain(&record["title"],256);
         let root=record["id"].as_str().is_none_or(str::is_empty);
-        let live=if root && owner["pid"].is_number() && owner["pid"]==foreground["pid"] && owner["name"]==foreground["name"] {super::engine::program_title(process,status,title)} else {String::new()};
+        let live=if root && owner["pid"].is_number() && owner["pid"]==foreground["pid"] && owner["name"]==foreground["name"] {super::catalog::program_title(process,status,title)} else {String::new()};
         let label=stable_title(&if !live.is_empty() {live} else {label});
         let mut item=json!({"session":session["session_id"],"sessionLabel":plain(&session["label"],256),
             "window":window["window_id"],"windowLabel":plain(&window["label"],256),

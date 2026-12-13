@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -135,8 +136,12 @@ class MainActivity : ComponentActivity() {
             val immersive = model.immersiveStatusBar
             LaunchedEffect(immersive) { window.applyImmersiveStatusBar(immersive) }
             SideEffect {
-                WindowCompat.getInsetsController(window, window.decorView)
-                    .isAppearanceLightStatusBars = !dark
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    if (model.appRoute == AppRoute.HOME) {
+                        isAppearanceLightNavigationBars = !dark
+                    }
+                }
             }
             CompositionLocalProvider(LocalImmersiveStatusBar provides immersive) {
                 RexTheme(
@@ -222,121 +227,13 @@ internal fun RexTheme(
 @Composable
 private fun RexApp(model: RexModel) {
     val client = model.activeClient
-    val noticeHaze = remember { HazeState() }
-    val captureNotice = rememberBackdropCapture(PortForwards.linkNotice != null)
-    Box(Modifier.fillMaxSize()) {
-        CompositionLocalProvider(
-            LocalKeepScreenAwake provides model.keepScreenAwake,
-            LocalKeyboardSuggestions provides model.keyboardSuggestions,
-        ) {
-            Box(Modifier.fillMaxSize().frostSource(noticeHaze, captureNotice)) {
-                key(model.activeServerId) { RexWorkspace(model, client) }
-            }
-        }
-        ForwardLinkUi(
-            Modifier.align(Alignment.BottomEnd)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .imePadding()
-                .padding(end = 12.dp, bottom = 116.dp),
-            hazeState = noticeHaze,
-        )
-    }
-    if (model.notificationNotice.isNotBlank())
-        AlertDialog(
-            onDismissRequest = { model.notificationNotice = "" },
-            title = { Text(stringResource(R.string.label_notification)) },
-            text = { Text(model.notificationNotice) },
-            confirmButton = {
-                TextButton(onClick = { model.notificationNotice = "" }) {
-                    Text(stringResource(R.string.label_ok))
-                }
-            },
-        )
-}
-
-private data class TerminalCloseTarget(
-    val session: String,
-    val id: String,
-    val label: String,
-    val tab: Boolean,
-    val blocks: List<String>,
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun RexWorkspace(model: RexModel, client: RexConnection) {
-    val state by client.chromeState.collectAsState()
-    val networkConfigError by NetworkSettings.configurationError.collectAsState()
-    val connectionRequested = model.activeConnectionRequested
-    val connectionPhase =
-        if (connectionRequested && state.phase in listOf("disconnected", "paused")) {
-            if (client.hasScreen) "reconnecting" else "connecting"
-        } else state.phase
-    val navigation = client.navigationRequest
-    val displayedSession = navigation.session ?: state.selectedSession
-    val currentSessionKey = sessionKey(model.activeServerId, displayedSession)
-    val sessionLabel = state.sessions.firstOrNull { it.id == displayedSession }?.label
-    val sessionStrip =
-        SessionCatalog.strip(
-            model.sessionTargets,
-            SessionTarget(
-                model.activeServer,
-                SessionItem(
-                    displayedSession,
-                    sessionLabel
-                        ?: if (state.connected) stringResource(R.string.label_no_session)
-                        else phaseLabel(state.phase),
-                ),
-            ),
-        )
-    val displayedBlock = navigation.block ?: state.selectedBlock
-    val changingSession = navigation.session != null && navigation.session != state.selectedSession
-    val windows = if (changingSession) emptyList() else client.orderedWindows(state)
-    val window =
-        windows.firstOrNull { w -> w.blocks.any { it.id == displayedBlock } }
-            ?: windows.firstOrNull { it.blocks.isNotEmpty() }
-    val activeWindowId = window?.id.orEmpty()
-    val ready = state.connected && !navigation.pending && !state.creating
-    var dismissedUndo by remember(client) { mutableLongStateOf(0) }
-    val keyTarget = client.keyTarget()
-    val terminalHaze = remember { HazeState() }
-    val workspaceHaze = remember { HazeState() }
-    val headerHaze = remember { HazeState() }
-    var readyBackdrop by remember { mutableStateOf(false) }
-    var floatingBackdrop by remember { mutableStateOf(false) }
-    var ownerBackdrop by remember { mutableStateOf(false) }
-    var shortcutBackdrop by remember { mutableStateOf(false) }
-    val palette = LocalTerminalPalette.current
-    var endpoint by rememberSaveable { mutableStateOf(client.savedEndpoint) }
-    var servers by remember { mutableStateOf(false) }
-    var addServer by remember { mutableStateOf(false) }
-    var connectionError by remember { mutableStateOf<String?>(null) }
-    var picker by remember { mutableStateOf("") }
-    var newSession by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
-    // Settings drawers stack, so Cancel, swipe-down and Back return to the level above.
-    val settings = remember { mutableStateListOf<SettingsRoute>() }
-    fun openSettings(route: SettingsRoute) {
-        SettingsNav.open(settings, route)
-    }
-    fun closeSettings(index: Int, route: SettingsRoute) {
-        SettingsNav.close(settings, index, route)
-    }
-    val view = LocalView.current
-    val activityWindow = remember(view) { (view.context as? android.app.Activity)?.window }
-    LaunchedEffect(model.immersiveStatusBar) {
-        activityWindow?.applyImmersiveStatusBar(model.immersiveStatusBar)
-    }
-    DisposableEffect(Unit) {
-        onDispose { activityWindow?.applyImmersiveStatusBar(model.immersiveStatusBar) }
-    }
-    var pendingShortcut by remember {
-        mutableStateOf<Triple<ShortcutProfile, NeovimShortcut, String>?>(null)
-    }
-    var forwards by remember { mutableStateOf(false) }
-    var closeTarget by remember { mutableStateOf<TerminalCloseTarget?>(null) }
-    var terminalView by remember { mutableStateOf<TerminalView?>(null) }
     val context = LocalContext.current
+    val overlays = remember { AppOverlayController() }
+    val appHaze = remember { HazeState() }
+    val noticeHaze = remember { HazeState() }
+    val homeState = rememberSaveableStateHolder()
+    val captureNotice = rememberBackdropCapture(PortForwards.linkNotice != null)
+    val networkConfigError by NetworkSettings.configurationError.collectAsState()
     var networkAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var networkDenied by remember { mutableStateOf<(() -> Unit)?>(null) }
     val localNetwork =
@@ -373,6 +270,216 @@ private fun RexWorkspace(model: RexModel, client: RexConnection) {
             localNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
         } else action()
     }
+    val motion = LocalMotionEnabled.current
+
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(
+            LocalKeepScreenAwake provides model.keepScreenAwake,
+            LocalKeyboardSuggestions provides model.keyboardSuggestions,
+        ) {
+            Box(Modifier.fillMaxSize().frostSource(noticeHaze, captureNotice)) {
+                AnimatedContent(
+                    targetState = model.appRoute,
+                    transitionSpec = {
+                        if (!motion) {
+                            ContentTransform(EnterTransition.None, ExitTransition.None)
+                        } else if (targetState == AppRoute.PANEL) {
+                            (fadeIn(RexTokens.motion.defaultEffects()) +
+                                scaleIn(
+                                    initialScale = 0.985f,
+                                    animationSpec = RexTokens.motion.defaultEffects(),
+                                )) togetherWith fadeOut(RexTokens.motion.fastEffects())
+                        } else {
+                            fadeIn(RexTokens.motion.defaultEffects()) togetherWith
+                                (fadeOut(RexTokens.motion.fastEffects()) +
+                                    scaleOut(
+                                        targetScale = 0.985f,
+                                        animationSpec = RexTokens.motion.fastEffects(),
+                                    ))
+                        }
+                    },
+                    label = "AppRouteTransition",
+                ) { route ->
+                    when (route) {
+                        AppRoute.HOME ->
+                            homeState.SaveableStateProvider("home") {
+                                HomeScreen(
+                                    hosts = model.homeHosts,
+                                    attentionCount = model.attentionCount,
+                                    networkAvailable = model.networkAvailable,
+                                    networkConfigError = networkConfigError,
+                                    hazeState = appHaze,
+                                    captureSheetBackdrop =
+                                        overlays.anyModalOpen || model.activityVisible,
+                                    onConnectHost = { server ->
+                                        model.connectServer(server.id, select = false)
+                                    },
+                                    onDisconnectHost = { server ->
+                                        model.disconnectServer(server.id)
+                                    },
+                                    onRetryHost = { server -> model.retryServer(server.id) },
+                                    onAddHost = overlays::openAddServer,
+                                    onScanQr = { overlays.scanningQr = true },
+                                    onEditHost = overlays::openEditServer,
+                                    onNewSession = { server -> overlays.newSessionServer = server },
+                                    onRenameSession = { target ->
+                                        overlays.renameSessionTarget = target
+                                    },
+                                    onCloseSession = { target ->
+                                        overlays.closeSessionTarget = target
+                                    },
+                                    onOpenSession = { server, sessionId ->
+                                        model.openHomeSession(server.id, sessionId)
+                                    },
+                                    onOpenTab = { server, sessionId, tab ->
+                                        model.openHomeTab(
+                                            server.id,
+                                            sessionId,
+                                            tab.windowId,
+                                            tab.primaryPaneId,
+                                        )
+                                    },
+                                    onNewTab = { server, sessionId ->
+                                        model.createTabFromHome(server.id, sessionId)
+                                    },
+                                    onOpenSettings = {
+                                        overlays.openSettings(SettingsRoute.Preferences)
+                                    },
+                                    onOpenActivityDrawer = { model.showActivity(true) },
+                                    onOpenNetwork = overlays::openNetwork,
+                                    onOpenPortForwards = { server ->
+                                        overlays.openForwards(server.id)
+                                    },
+                                    onStartShowcase =
+                                        if (DebugShowcase.available) model::startShowcase else null,
+                                )
+                            }
+                        AppRoute.PANEL ->
+                            key(model.activeServerId) {
+                                RexWorkspace(
+                                    model = model,
+                                    client = client,
+                                    overlays = overlays,
+                                    workspaceHaze = appHaze,
+                                    runWithUploadNetwork = ::withUploadNetwork,
+                                    onNavigateHome = model::showHome,
+                                )
+                            }
+                    }
+                }
+            }
+        }
+        ForwardLinkUi(
+            Modifier.align(Alignment.BottomEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding()
+                .padding(end = 12.dp, bottom = 116.dp),
+            hazeState = noticeHaze,
+        )
+    }
+    AppSharedOverlays(
+        model = model,
+        overlays = overlays,
+        hazeState = appHaze,
+        withUploadNetwork = { action -> withUploadNetwork(action) },
+    )
+    if (model.notificationNotice.isNotBlank())
+        AlertDialog(
+            onDismissRequest = { model.notificationNotice = "" },
+            title = { Text(stringResource(R.string.label_notification)) },
+            text = { Text(model.notificationNotice) },
+            confirmButton = {
+                TextButton(onClick = { model.notificationNotice = "" }) {
+                    Text(stringResource(R.string.label_ok))
+                }
+            },
+        )
+}
+
+private data class TerminalCloseTarget(
+    val session: String,
+    val id: String,
+    val label: String,
+    val tab: Boolean,
+    val blocks: List<String>,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RexWorkspace(
+    model: RexModel,
+    client: RexConnection,
+    overlays: AppOverlayController,
+    workspaceHaze: HazeState,
+    runWithUploadNetwork: (() -> Unit, () -> Unit) -> Unit,
+    onNavigateHome: () -> Unit,
+) {
+    fun withUploadNetwork(action: () -> Unit, onDenied: () -> Unit = {}) {
+        runWithUploadNetwork(action, onDenied)
+    }
+    val state by client.chromeState.collectAsState()
+    val networkConfigError by NetworkSettings.configurationError.collectAsState()
+    val connectionRequested = model.activeConnectionRequested
+    val connectionPhase =
+        if (connectionRequested && state.phase in listOf("disconnected", "paused")) {
+            if (client.hasScreen) "reconnecting" else "connecting"
+        } else state.phase
+    val navigation = client.navigationRequest
+    val displayedSession = navigation.session ?: state.selectedSession
+    val currentSessionKey = sessionKey(model.activeServerId, displayedSession)
+    val sessionLabel = state.sessions.firstOrNull { it.id == displayedSession }?.label
+    val sessionStrip =
+        SessionCatalog.strip(
+            model.sessionTargets,
+            SessionTarget(
+                model.activeServer,
+                SessionItem(
+                    displayedSession,
+                    sessionLabel
+                        ?: if (state.connected) stringResource(R.string.label_no_session)
+                        else phaseLabel(state.phase),
+                ),
+            ),
+        )
+    val displayedBlock = navigation.block ?: state.selectedBlock
+    val changingSession = navigation.session != null && navigation.session != state.selectedSession
+    val windows = if (changingSession) emptyList() else client.orderedWindows(state)
+    val window =
+        windows.firstOrNull { w -> w.blocks.any { it.id == displayedBlock } }
+            ?: windows.firstOrNull { it.blocks.isNotEmpty() }
+    val activeWindowId = window?.id.orEmpty()
+    val ready = state.connected && !navigation.pending && !state.creating
+    var dismissedUndo by remember(client) { mutableLongStateOf(0) }
+    val keyTarget = client.keyTarget()
+    val terminalHaze = remember { HazeState() }
+    val headerHaze = remember { HazeState() }
+    var readyBackdrop by remember { mutableStateOf(false) }
+    var floatingBackdrop by remember { mutableStateOf(false) }
+    var ownerBackdrop by remember { mutableStateOf(false) }
+    var shortcutBackdrop by remember { mutableStateOf(false) }
+    val palette = LocalTerminalPalette.current
+    var endpoint by rememberSaveable { mutableStateOf(client.savedEndpoint) }
+    var connectionError by remember { mutableStateOf<String?>(null) }
+    var picker by remember { mutableStateOf("") }
+    var newSession by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    fun openSettings(route: SettingsRoute) {
+        overlays.openSettings(route)
+    }
+    val view = LocalView.current
+    val activityWindow = remember(view) { (view.context as? android.app.Activity)?.window }
+    LaunchedEffect(model.immersiveStatusBar) {
+        activityWindow?.applyImmersiveStatusBar(model.immersiveStatusBar)
+    }
+    DisposableEffect(Unit) {
+        onDispose { activityWindow?.applyImmersiveStatusBar(model.immersiveStatusBar) }
+    }
+    var pendingShortcut by remember {
+        mutableStateOf<Triple<ShortcutProfile, NeovimShortcut, String>?>(null)
+    }
+    var closeTarget by remember { mutableStateOf<TerminalCloseTarget?>(null) }
+    var terminalView by remember { mutableStateOf<TerminalView?>(null) }
+    val context = LocalContext.current
     val imageCommit: (android.net.Uri, () -> Unit) -> Boolean = { uri, release ->
         val target = model.imageTarget()
         if (target == null) model.attachImage(uri, target, release)
@@ -570,10 +677,7 @@ private fun RexWorkspace(model: RexModel, client: RexConnection) {
         menu ||
             model.activityVisible ||
             picker.isNotEmpty() ||
-            settings.isNotEmpty() ||
-            servers ||
-            addServer ||
-            forwards ||
+            overlays.anyModalOpen ||
             newSession ||
             pendingShortcut != null ||
             closeTarget != null ||
@@ -677,12 +781,18 @@ private fun RexWorkspace(model: RexModel, client: RexConnection) {
     SideEffect { window?.let { client.floatingNavigation.remember(displayedSession, it, chosen) } }
     BackHandler(
         enabled =
+            !paneObscured &&
+                fannedTabId == null &&
+                !(ready && activeFloating?.layerId?.isNotBlank() == true),
+    ) {
+        onNavigateHome()
+    }
+    BackHandler(
+        enabled =
             ready &&
                 !newSession &&
-                settings.isEmpty() &&
+                !overlays.anyModalOpen &&
                 pendingShortcut == null &&
-                !forwards &&
-                !addServer &&
                 closeTarget == null &&
                 activeFloating?.layerId?.isNotBlank() == true &&
                 picker.isEmpty() &&
@@ -791,10 +901,7 @@ private fun RexWorkspace(model: RexModel, client: RexConnection) {
     val workspaceBackdrop =
         rememberBackdropCapture(
             menu ||
-                forwards ||
-                settings.isNotEmpty() ||
-                servers ||
-                addServer ||
+                overlays.anyModalOpen ||
                 picker in setOf("tabs", "panes", "sessions") ||
                 model.activityVisible ||
                 dockFloatingPane != null,
@@ -865,9 +972,20 @@ private fun RexWorkspace(model: RexModel, client: RexConnection) {
                             squarePaneCorners,
                             tiles != null,
                         ),
+                    onHome = if (!alignHeaderToRail) onNavigateHome else null,
+                    homeBackLabel = stringResource(R.string.home_back_to_overview),
                     menu = {
-                        ChromeButton(ChromeIcon.MORE, stringResource(R.string.terminal_menu)) {
-                            menu = true
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (alignHeaderToRail) {
+                                ChromeButton(
+                                    ChromeIcon.HOME,
+                                    stringResource(R.string.home_back_to_overview),
+                                    onClick = onNavigateHome,
+                                )
+                            }
+                            ChromeButton(ChromeIcon.MORE, stringResource(R.string.terminal_menu)) {
+                                menu = true
+                            }
                         }
                     },
                 )
@@ -895,7 +1013,7 @@ private fun RexWorkspace(model: RexModel, client: RexConnection) {
                             ) {
                                 if (model.servers.isEmpty())
                                     EmptyServerContent(
-                                        onAdd = { addServer = true },
+                                        onAdd = overlays::openAddServer,
                                         onPreview =
                                             if (DebugShowcase.available) model::startShowcase
                                             else null,
@@ -947,7 +1065,9 @@ private fun RexWorkspace(model: RexModel, client: RexConnection) {
                                             ) {
                                                 Text(stringResource(R.string.connect))
                                             }
-                                            TextButton(onClick = { servers = true }) {
+                                            TextButton(
+                                                onClick = { overlays.serversOpen = true },
+                                            ) {
                                                 Text(stringResource(R.string.servers))
                                             }
                                             if (state.connected || state.phase == "reconnecting")
@@ -1901,14 +2021,14 @@ private fun RexWorkspace(model: RexModel, client: RexConnection) {
                             ChromeIcon.PORT_FORWARD,
                             opensDrawer = true,
                         ) {
-                            forwards = true
+                            overlays.openForwards(model.activeServerId)
                         },
                         TerminalDrawerAction(
                             stringResource(R.string.servers_connected_format, model.connectedCount),
                             ChromeIcon.SERVER,
                             opensDrawer = true,
                         ) {
-                            servers = true
+                            overlays.serversOpen = true
                         },
                         TerminalDrawerAction(
                             stringResource(R.string.refresh_sessions),
@@ -1937,185 +2057,6 @@ private fun RexWorkspace(model: RexModel, client: RexConnection) {
                 hazeState = workspaceHaze,
             )
         }
-        if (model.activityVisible)
-            ActivitySheet(
-                model.activitySources,
-                model::refreshActivity,
-                model::openActivity,
-                onClose = { model.showActivity(false) },
-                onSeen = model::markActivitySeen,
-                onMarkAll = model::markAllActivitySeen,
-                hazeState = workspaceHaze,
-            )
-        NetworkPrompts()
-        // Keep all stack routes mounted in order so parent drawers preserve scroll and local UI
-        // state while child drawers layer on top.
-        settings.forEachIndexed { index, route ->
-            key(index, route) {
-                val closeRoute = { closeSettings(index, route) }
-                CompositionLocalProvider(LocalDrawerLayered provides (index > 0)) {
-                    when (route) {
-                        SettingsRoute.Preferences ->
-                            PreferencesSheet(
-                                { openSettings(SettingsRoute.Appearance) },
-                                { openSettings(SettingsRoute.FontSize) },
-                                { openSettings(SettingsRoute.BackgroundAlerts) },
-                                { openSettings(SettingsRoute.About) },
-                                onClose = closeRoute,
-                                shortcutGesture = model.shortcutGesture,
-                                onShortcutGesture = model::changeShortcutGesture,
-                                onNeovim = { openSettings(SettingsRoute.Shortcuts) },
-                                arrowJoystickEnabled = model.arrowJoystickEnabled,
-                                onArrowJoystick = model::changeArrowJoystick,
-                                enterSubmits = model.enterSubmits,
-                                onEnterSubmits = model::changeEnterSubmits,
-                                toolbarWithKeyboardOnly = model.toolbarWithKeyboardOnly,
-                                onToolbarWithKeyboardOnly = model::changeToolbarWithKeyboardOnly,
-                                toolbarSystemColors = model.toolbarSystemColors,
-                                onToolbarSystemColors = model::changeToolbarSystemColors,
-                                paneLayouts = model.paneLayouts,
-                                paneOrientation = paneOrientation,
-                                onPaneLayout = model::changePaneLayout,
-                                tabLayouts = model.tabLayouts,
-                                tabWidth = tabWidth,
-                                onTabLayout = model::changeTabLayout,
-                                floatingTabs = model.floatingTabs,
-                                onFloatingTabs = model::changeFloatingTabs,
-                                compactHeaderMode = model.compactHeaderMode,
-                                onCompactHeaderMode = model::changeCompactHeaderMode,
-                                immersiveStatusBar = model.immersiveStatusBar,
-                                onImmersiveStatusBar = model::changeImmersiveStatusBar,
-                                codexTitleAttention = model.experimentalCodexAttention,
-                                onCodexTitleAttention = model::changeCodexAttention,
-                                frostedEffectsEnabled = model.frostedEffectsEnabled,
-                                onFrostedEffects = model::changeFrostedEffects,
-                                minimizeFloatingPanes = model.minimizeFloatingPanes,
-                                onMinimizeFloatingPanes = model::changeMinimizeFloatingPanes,
-                                onNetwork = { openSettings(SettingsRoute.Network) },
-                                keepScreenAwake = model.keepScreenAwake,
-                                onKeepScreenAwake = model::changeKeepScreenAwake,
-                                onToolbar = { openSettings(SettingsRoute.KeyboardToolbar) },
-                                onControlItems = { openSettings(SettingsRoute.ControlShortcuts) },
-                                onSshKeys = { openSettings(SettingsRoute.SshKeys) },
-                                keyboardSuggestionsEnabled = model.keyboardSuggestions,
-                                onKeyboardSuggestions = model::changeKeyboardSuggestions,
-                                language = model.language,
-                                onLanguage = { openSettings(SettingsRoute.Language) },
-                                terminalPadding = model.terminalPadding,
-                                onTerminalPadding = model::changeTerminalPadding,
-                                extendPadding = model.extendPadding,
-                                onExtendPadding = model::changeExtendPadding,
-                                predictiveEcho = model.predictiveEcho,
-                                onPredictiveEcho = model::changePredictiveEcho,
-                                hazeState = workspaceHaze,
-                            )
-                        SettingsRoute.Appearance ->
-                            AppearanceSheet(
-                                model.appearance,
-                                model.themes,
-                                model.theme(false),
-                                model.theme(true),
-                                model::changeAppearance,
-                                model::chooseTheme,
-                                hazeState = workspaceHaze,
-                            ) {
-                                closeRoute()
-                            }
-                        SettingsRoute.FontSize ->
-                            FontSizeDialog(
-                                model.fontSizes,
-                                tabWidth.first,
-                                model::changeFontSize,
-                                hazeState = workspaceHaze,
-                            ) {
-                                closeRoute()
-                            }
-                        SettingsRoute.Language ->
-                            LanguageSheet(
-                                model.language,
-                                model::changeLanguage,
-                                hazeState = workspaceHaze,
-                            ) {
-                                closeRoute()
-                            }
-                        SettingsRoute.BackgroundAlerts ->
-                            BackgroundAlertsDialog(model, hazeState = workspaceHaze) {
-                                closeRoute()
-                            }
-                        SettingsRoute.About ->
-                            AboutSheet(hazeState = workspaceHaze) { closeRoute() }
-                        SettingsRoute.KeyboardToolbar ->
-                            KeyboardToolbarSheet(
-                                model.toolbarKeys,
-                                model::changeToolbar,
-                                onClose = closeRoute,
-                                hazeState = workspaceHaze,
-                            )
-                        SettingsRoute.ControlShortcuts ->
-                            ControlShortcutsSheet(
-                                model.controlItems,
-                                model::saveControlShortcuts,
-                                onClose = closeRoute,
-                                hazeState = workspaceHaze,
-                            )
-                        SettingsRoute.SshKeys ->
-                            SshKeysSheet(onClose = closeRoute, hazeState = workspaceHaze)
-                        SettingsRoute.Network ->
-                            NetworkSheet(
-                                model.activeServer,
-                                state.connected,
-                                hazeState = workspaceHaze,
-                            ) {
-                                closeRoute()
-                            }
-                        SettingsRoute.Shortcuts ->
-                            ShortcutProfilesSheet(
-                                model.shortcutProfiles,
-                                onEdit = { openSettings(SettingsRoute.ShortcutEditor(it)) },
-                                onNew = { openSettings(SettingsRoute.ShortcutEditor("")) },
-                                onEnabled = model::enableShortcutProfile,
-                                onClose = closeRoute,
-                                layout = model.neovimShortcutLayout,
-                                onLayout = model::changeNeovimShortcutLayout,
-                                effect = model.neovimShortcutEffect,
-                                onEffect = model::changeNeovimShortcutEffect,
-                                hapticsEnabled = model.neovimShortcutHaptics,
-                                onHaptics = model::changeNeovimShortcutHaptics,
-                                hazeState = workspaceHaze,
-                            )
-                        is SettingsRoute.ShortcutEditor -> {
-                            val id = route.id
-                            val profile = model.shortcutProfiles.firstOrNull { it.id == id }
-                            // A new profile gets its id once, so a failed save keeps the same
-                            // draft.
-                            val saveId = remember(id) { profile?.id ?: ShortcutProfiles.newId() }
-                            ShortcutProfileSheet(
-                                profile,
-                                onSave = { name, match, prefix, enter, text ->
-                                    model.saveShortcutProfile(
-                                        saveId,
-                                        name,
-                                        match,
-                                        prefix,
-                                        enter,
-                                        text,
-                                    )
-                                },
-                                onClose = closeRoute,
-                                onDelete = profile?.let { { model.deleteShortcutProfile(it.id) } },
-                                defaults =
-                                    when (id) {
-                                        ShortcutProfiles.NEOVIM -> NeovimShortcuts.defaults
-                                        ShortcutProfiles.SHELL -> ShortcutProfiles.shellDefaults
-                                        else -> null
-                                    },
-                                hazeState = workspaceHaze,
-                            )
-                        }
-                    }
-                }
-            }
-        }
         pendingShortcut?.let { (profile, item, target) ->
             ShortcutConfirmDialog(
                 profile,
@@ -2143,46 +2084,6 @@ private fun RexWorkspace(model: RexModel, client: RexConnection) {
                 model.downloads.notice = context.getString(R.string.download_allow_local_network)
             }
         }
-        if (forwards)
-            PortForwardSheet(
-                model.forwardServers(),
-                model.activeServerId,
-                workspaceHaze,
-                onClose = { forwards = false },
-                onStart = { id ->
-                    val saved = PortForwards.items.firstOrNull { it.id == id }
-                    val target =
-                        model.forwardServers().firstOrNull {
-                            it.profile.id == saved?.serverId &&
-                                it.profile.endpoint == saved.endpoint
-                        }
-                    if (saved != null && target != null && target.session.isNotBlank())
-                        PortForwards.update(
-                            saved.copy(session = target.session, server = target.profile.label),
-                        )
-                    withUploadNetwork({ PortForwards.requestStart(context, id) })
-                },
-            ) { target, host, port, local ->
-                withUploadNetwork(
-                    {
-                        PortForwards.start(
-                            context,
-                            target.profile,
-                            target.session,
-                            host,
-                            port,
-                            local,
-                        )
-                    },
-                )
-            }
-        if (servers) ServersSheet(model, hazeState = workspaceHaze) { servers = false }
-        if (addServer)
-            ServerEditor(
-                null,
-                onClose = { addServer = false },
-                onSave = { label, url, icon -> model.saveServer(null, label, url, icon) },
-            )
         // One drawer for sessions, tabs and panes; each entry point opens it on its own page.
         if (picker == "sessions" || picker == "tabs" || picker == "panes")
             TabPaneSwitcher(
@@ -2831,7 +2732,7 @@ private fun LiveTerminal(
 }
 
 @Composable
-private fun BackgroundAlertsDialog(
+internal fun BackgroundAlertsDialog(
     model: RexModel,
     hazeState: HazeState? = null,
     onClose: () -> Unit,

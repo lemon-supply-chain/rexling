@@ -874,4 +874,58 @@
     <string name="program_resume_reason_launch_unreadable">Rex 无法读取启动参数</string>
     <string name="program_resume_reason_config_incomplete">Rex 无法加载其配置</string>
     <string name="program_resume_reason_untrusted">Rex 未信任该恢复命令</string>
+
+    <!-- Home overview, omnisearch, host filter & categorized settings -->
+    <string name="home_back_to_overview">返回主页</string>
+    <string name="home_search_hint">搜索主机、会话、标签页或路径…</string>
+    <string name="home_search_action">搜索</string>
+    <string name="home_clear_search">清除搜索</string>
+    <string name="home_host_filter_title">过滤主机</string>
+    <string name="home_host_filter_all">全部主机</string>
+    <string name="home_host_filter_online">仅在线主机</string>
+    <string name="home_host_filter_selected">指定主机</string>
+    <string name="home_host_filter_choose">选择主机</string>
+    <string name="home_eye_filter">筛选活跃标签页</string>
+    <string name="home_eye_active_banner">运行中与未读</string>
+    <string name="home_open_activity_drawer">动态面板</string>
+    <string name="home_reset_filters">重置筛选</string>
+    <string name="home_no_matches">没有匹配的会话或标签页</string>
+    <string name="home_no_online_hosts">当前没有在线主机</string>
+    <string name="home_no_selected_hosts">未勾选任何主机</string>
+    <string name="home_no_active_tabs">当前没有运行中或等待处理的程序</string>
+    <string name="home_add_host">添加主机</string>
+    <string name="home_scan_qr">扫码添加</string>
+    <string name="home_welcome_title">随时随地掌控 Rex</string>
+    <string name="home_welcome_subtitle">支持局域网、内置 Tailscale 与 SSH 直连</string>
+    <string name="home_cached_suffix">缓存</string>
+    <string name="home_new_tab">新建标签页</string>
+    <string name="home_no_tabs">暂无标签页</string>
+    <string name="home_loading_tabs">正在加载标签页…</string>
+    <string name="home_tap_to_open_session">打开会话</string>
+    <string name="home_tailnet_direct">直连</string>
+    <string name="home_tailnet_peer_relay">节点中继</string>
+    <string name="home_tailnet_derp_format">DERP · %1$s</string>
+    <string name="home_host_actions">主机操作</string>
+    <string name="home_session_actions">会话操作</string>
+    <string name="home_state_folded">已折叠</string>
+    <string name="home_state_expanded">已展开</string>
+    <plurals name="home_session_count">
+        <item quantity="other">%1$d 个会话</item>
+    </plurals>
+    <plurals name="home_tab_count">
+        <item quantity="other">%1$d 个标签页</item>
+    </plurals>
+    <plurals name="home_forward_count">
+        <item quantity="other">%1$d 个转发</item>
+    </plurals>
+    <string name="settings_search_hint">搜索设置…</string>
+    <string name="settings_no_matches">没有匹配的设置项</string>
+    <string name="settings_back_to_root">返回设置</string>
+    <string name="settings_cat_general">通用</string>
+    <string name="settings_cat_hosts">远程主机</string>
+    <string name="settings_cat_themes">配色主题</string>
+    <string name="settings_cat_terminal">终端与布局</string>
+    <string name="settings_cat_keyboard">键盘与快捷键</string>
+    <string name="settings_state_on">开启</string>
+    <string name="settings_state_off">关闭</string>
 </resources>
