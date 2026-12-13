@@ -18,11 +18,17 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -58,6 +64,7 @@ private val HOME_PAGE_PADDING = 16.dp
 private val HOME_KEY_MARK = 16.dp
 private val HOME_KEY_TEXT = 64.dp
 private val HOME_MAX_WIDTH = 620.dp
+private val HOME_RAIL_WIDTH = 80.dp
 
 private val StringSetSaver: Saver<Set<String>, List<String>> =
     Saver(
@@ -156,32 +163,78 @@ internal fun HomeScreen(
         Modifier.fillMaxSize().frostSource(hazeState, captureParentBackdrop),
         color = scheme.background,
     ) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val isLandscape = maxWidth > maxHeight
+            val useTwoColumns = isLandscape && maxWidth >= 600.dp
+            val onSearchButton: () -> Unit = {
+                if (searchOpen) closeSearch() else searchOpen = true
+            }
+
             if (hosts.isEmpty()) {
-                Box(
-                    Modifier.widthIn(max = HOME_MAX_WIDTH)
-                        .fillMaxSize()
-                        .frostSource(dockHaze, true),
-                ) {
-                    EmptyHomeState(
-                        onAddHost = onAddHost,
-                        onScanQr = onScanQr,
-                        onStartShowcase = onStartShowcase,
-                    )
-                    HomeFloatingDock(
-                        activeOnly = false,
-                        hasUnreadAttention = false,
-                        hasWorking = false,
-                        hostFilterMode = HostFilterMode.ALL,
-                        showFilterControls = false,
-                        haze = dockHaze,
-                        onSettings = onOpenSettings,
-                        onSearch = {},
-                        onHostFilter = {},
-                        onEyeTap = {},
-                        onEyeLongPress = onOpenActivityDrawer,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
+                if (isLandscape) {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.weight(1f)
+                                .fillMaxHeight()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
+                                ),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            Box(Modifier.widthIn(max = HOME_MAX_WIDTH).fillMaxSize()) {
+                                EmptyHomeState(
+                                    onAddHost = onAddHost,
+                                    onScanQr = onScanQr,
+                                    onStartShowcase = onStartShowcase,
+                                    isLandscape = true,
+                                )
+                            }
+                        }
+                        HomeLandscapeRail(
+                            activeOnly = false,
+                            searchOpen = false,
+                            hasUnreadAttention = false,
+                            hasWorking = false,
+                            hostFilterMode = HostFilterMode.ALL,
+                            showFilterControls = false,
+                            onSettings = onOpenSettings,
+                            onSearch = {},
+                            onHostFilter = {},
+                            onEyeTap = {},
+                            onEyeLongPress = onOpenActivityDrawer,
+                        )
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        Box(Modifier.widthIn(max = HOME_MAX_WIDTH).fillMaxSize()) {
+                            EmptyHomeState(
+                                onAddHost = onAddHost,
+                                onScanQr = onScanQr,
+                                onStartShowcase = onStartShowcase,
+                                isLandscape = false,
+                            )
+                            HomeFloatingDock(
+                                activeOnly = false,
+                                hasUnreadAttention = false,
+                                hasWorking = false,
+                                hostFilterMode = HostFilterMode.ALL,
+                                showFilterControls = false,
+                                haze = null,
+                                onSettings = onOpenSettings,
+                                onSearch = {},
+                                onHostFilter = {},
+                                onEyeTap = {},
+                                onEyeLongPress = onOpenActivityDrawer,
+                                modifier =
+                                    Modifier.align(Alignment.BottomCenter)
+                                        .windowInsetsPadding(
+                                            WindowInsets.safeDrawing.only(
+                                                WindowInsetsSides.Horizontal,
+                                            ),
+                                        ),
+                            )
+                        }
+                    }
                 }
             } else {
                 val filteredHosts =
@@ -189,158 +242,278 @@ internal fun HomeScreen(
                         HomeCatalog.filter(hosts, query, activeOnly, hostFilter)
                     }
                 val listState = rememberLazyListState()
+                val gridState = rememberLazyStaggeredGridState()
                 val navBottom =
                     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val motion = LocalMotionEnabled.current
 
-                Column(
-                    Modifier.widthIn(max = HOME_MAX_WIDTH)
-                        .fillMaxSize()
-                        .windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(
-                                WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                            ),
-                        )
-                        .imePadding(),
+                fun toggleHost(host: HomeHostItem, hostExpanded: Boolean) {
+                    if (host.status.connected || host.sessions.isNotEmpty()) {
+                        collapsedHosts =
+                            if (hostExpanded) collapsedHosts + host.server.id
+                            else collapsedHosts - host.server.id
+                        if (!host.status.connected && !host.connectionRequested) {
+                            onConnectHost(host.server)
+                        }
+                    } else {
+                        onConnectHost(host.server)
+                    }
+                }
+
+                fun toggleSession(
+                    host: HomeHostItem,
+                    sessionItem: HomeSessionItem,
+                    sKey: String,
+                    sessionExpanded: Boolean,
                 ) {
-                    AnimatedVisibility(
-                        visible = searchOpen,
-                        enter = if (motion) fadeIn() + expandVertically() else EnterTransition.None,
-                        exit = if (motion) fadeOut() + shrinkVertically() else ExitTransition.None,
-                    ) {
-                        HomeSearchBar(
-                            query = query,
-                            focusRequester = searchFocus,
-                            onQueryChange = { query = it },
-                            onClose = closeSearch,
-                        )
+                    if (!host.status.connected) {
+                        onOpenSession(host.server, sessionItem.session.id)
+                    } else if (!sessionItem.loaded && sessionItem.tabs.isEmpty()) {
+                        onOpenSession(host.server, sessionItem.session.id)
+                    } else {
+                        collapsedSessions =
+                            if (sessionExpanded) collapsedSessions + sKey
+                            else collapsedSessions - sKey
                     }
-                    AnimatedVisibility(
-                        visible = activeOnly && !searchOpen,
-                        enter = if (motion) fadeIn() + expandVertically() else EnterTransition.None,
-                        exit = if (motion) fadeOut() + shrinkVertically() else ExitTransition.None,
-                    ) {
-                        ActiveFilterBanner(
-                            onOpenActivity = onOpenActivityDrawer,
-                            onClear = { activeOnly = false },
-                        )
-                    }
+                }
 
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        LazyColumn(
-                            modifier =
-                                Modifier.fillMaxSize()
-                                    .frostSource(dockHaze, !searchOpen)
-                                    .testTag("Home list"),
-                            state = listState,
-                            contentPadding =
-                                PaddingValues(
-                                    start = HOME_PAGE_PADDING,
-                                    end = HOME_PAGE_PADDING,
-                                    top = if (searchOpen || activeOnly) 4.dp else 10.dp,
-                                    bottom = if (searchOpen) 20.dp else navBottom + 104.dp,
+                val listContentPadding =
+                    PaddingValues(
+                        start = HOME_PAGE_PADDING,
+                        end = HOME_PAGE_PADDING,
+                        top = if (searchOpen || activeOnly) 4.dp else 10.dp,
+                        bottom =
+                            when {
+                                isLandscape -> navBottom + 20.dp
+                                searchOpen -> 20.dp
+                                else -> navBottom + 104.dp
+                            },
+                    )
+
+                @Composable
+                fun HostsPane(modifier: Modifier = Modifier) {
+                    Column(
+                        modifier
+                            .then(
+                                if (isLandscape) Modifier
+                                else Modifier.widthIn(max = HOME_MAX_WIDTH),
+                            )
+                            .fillMaxSize()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    if (isLandscape) {
+                                        WindowInsetsSides.Top
+                                    } else {
+                                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                                    },
                                 ),
+                            )
+                            .imePadding(),
+                    ) {
+                        AnimatedVisibility(
+                            visible = searchOpen,
+                            enter =
+                                if (motion) fadeIn() + expandVertically() else EnterTransition.None,
+                            exit =
+                                if (motion) fadeOut() + shrinkVertically() else ExitTransition.None,
                         ) {
-                            filteredHosts.forEachIndexed { hostIndex, host ->
-                                val hostExpanded =
-                                    host.server.id !in collapsedHosts || searchOpen || activeOnly
-                                item(key = "host:${host.server.id}") {
-                                    if (hostIndex > 0) Spacer(Modifier.height(14.dp))
-                                    HostHeaderRow(
-                                        host = host,
-                                        expanded = hostExpanded,
-                                        onToggle = {
-                                            if (
-                                                host.status.connected || host.sessions.isNotEmpty()
-                                            ) {
-                                                collapsedHosts =
-                                                    if (hostExpanded)
-                                                        collapsedHosts + host.server.id
-                                                    else collapsedHosts - host.server.id
-                                                if (
-                                                    !host.status.connected &&
-                                                        !host.connectionRequested
-                                                ) {
-                                                    onConnectHost(host.server)
-                                                }
-                                            } else {
-                                                onConnectHost(host.server)
-                                            }
-                                        },
-                                        onMenu = { actionHost = host },
-                                    )
-                                    HostTelemetryAndNotices(
-                                        host = host,
-                                        networkAvailable = networkAvailable,
-                                        networkConfigError = networkConfigError,
-                                        onRetry = { onRetryHost(host.server) },
-                                        onOpenNetwork = { onOpenNetwork(host.server) },
-                                        onOpenForwards = { onOpenPortForwards(host.server) },
-                                    )
-                                }
+                            HomeSearchBar(
+                                query = query,
+                                focusRequester = searchFocus,
+                                onQueryChange = { query = it },
+                                onClose = closeSearch,
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = activeOnly && !searchOpen,
+                            enter =
+                                if (motion) fadeIn() + expandVertically() else EnterTransition.None,
+                            exit =
+                                if (motion) fadeOut() + shrinkVertically() else ExitTransition.None,
+                        ) {
+                            ActiveFilterBanner(
+                                onOpenActivity = onOpenActivityDrawer,
+                                onClear = { activeOnly = false },
+                            )
+                        }
 
-                                if (hostExpanded) {
-                                    host.sessions.forEach { sessionItem ->
-                                        val sKey =
-                                            sessionKey(host.server.id, sessionItem.session.id)
-                                        val sessionExpanded =
-                                            sKey !in collapsedSessions || searchOpen || activeOnly
-                                        item(key = "session:$sKey") {
-                                            HomeSessionHeaderRow(
-                                                session = sessionItem,
-                                                connected = host.status.connected,
-                                                expanded = sessionExpanded,
-                                                onToggle = {
-                                                    if (!host.status.connected) {
-                                                        onOpenSession(
-                                                            host.server,
-                                                            sessionItem.session.id,
-                                                        )
-                                                    } else if (
-                                                        !sessionItem.loaded &&
-                                                            sessionItem.tabs.isEmpty()
-                                                    ) {
-                                                        onOpenSession(
-                                                            host.server,
-                                                            sessionItem.session.id,
-                                                        )
-                                                    } else {
-                                                        collapsedSessions =
-                                                            if (sessionExpanded)
-                                                                collapsedSessions + sKey
-                                                            else collapsedSessions - sKey
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            if (useTwoColumns) {
+                                LazyVerticalStaggeredGrid(
+                                    columns = StaggeredGridCells.Fixed(2),
+                                    modifier = Modifier.fillMaxSize().testTag("Home list"),
+                                    state = gridState,
+                                    contentPadding = listContentPadding,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                    verticalItemSpacing = 12.dp,
+                                ) {
+                                    if (filteredHosts.size >= 2) {
+                                        filteredHosts.forEach { host ->
+                                            val hostExpanded =
+                                                host.server.id !in collapsedHosts ||
+                                                    searchOpen ||
+                                                    activeOnly
+                                            item(key = "host-card:${host.server.id}") {
+                                                Column(Modifier.fillMaxWidth()) {
+                                                    HomeHostHeaderSection(
+                                                        host = host,
+                                                        expanded = hostExpanded,
+                                                        networkAvailable = networkAvailable,
+                                                        networkConfigError = networkConfigError,
+                                                        onToggle = {
+                                                            toggleHost(host, hostExpanded)
+                                                        },
+                                                        onMenu = { actionHost = host },
+                                                        onRetry = { onRetryHost(host.server) },
+                                                        onOpenNetwork = {
+                                                            onOpenNetwork(host.server)
+                                                        },
+                                                        onOpenForwards = {
+                                                            onOpenPortForwards(host.server)
+                                                        },
+                                                    )
+                                                    if (hostExpanded) {
+                                                        host.sessions.forEach { sessionItem ->
+                                                            val sKey =
+                                                                sessionKey(
+                                                                    host.server.id,
+                                                                    sessionItem.session.id,
+                                                                )
+                                                            val sessionExpanded =
+                                                                sKey !in collapsedSessions ||
+                                                                    searchOpen ||
+                                                                    activeOnly
+                                                            HomeSessionBlock(
+                                                                host = host,
+                                                                sessionItem = sessionItem,
+                                                                sessionExpanded = sessionExpanded,
+                                                                marquee = marquee,
+                                                                tabColumns = 1,
+                                                                bottomSpacer = 6.dp,
+                                                                onToggleSession = {
+                                                                    toggleSession(
+                                                                        host,
+                                                                        sessionItem,
+                                                                        sKey,
+                                                                        sessionExpanded,
+                                                                    )
+                                                                },
+                                                                onLongPressSession = {
+                                                                    if (host.status.connected) {
+                                                                        actionSession =
+                                                                            host to sessionItem
+                                                                    }
+                                                                },
+                                                                onNewTab = {
+                                                                    onNewTab(
+                                                                        host.server,
+                                                                        sessionItem.session.id,
+                                                                    )
+                                                                },
+                                                                onOpenSession = {
+                                                                    onOpenSession(
+                                                                        host.server,
+                                                                        sessionItem.session.id,
+                                                                    )
+                                                                },
+                                                                onOpenTab = { tab ->
+                                                                    onOpenTab(
+                                                                        host.server,
+                                                                        sessionItem.session.id,
+                                                                        tab,
+                                                                    )
+                                                                },
+                                                            )
+                                                        }
                                                     }
-                                                },
-                                                onLongPress = {
-                                                    if (host.status.connected) {
-                                                        actionSession = host to sessionItem
-                                                    }
-                                                },
-                                                onNewTab = {
-                                                    onNewTab(host.server, sessionItem.session.id)
+                                                }
+                                            }
+                                        }
+                                    } else if (filteredHosts.size == 1) {
+                                        val host = filteredHosts.first()
+                                        val hostExpanded =
+                                            host.server.id !in collapsedHosts ||
+                                                searchOpen ||
+                                                activeOnly
+                                        item(
+                                            key = "host:${host.server.id}",
+                                            span = StaggeredGridItemSpan.FullLine,
+                                        ) {
+                                            HomeHostHeaderSection(
+                                                host = host,
+                                                expanded = hostExpanded,
+                                                networkAvailable = networkAvailable,
+                                                networkConfigError = networkConfigError,
+                                                onToggle = { toggleHost(host, hostExpanded) },
+                                                onMenu = { actionHost = host },
+                                                onRetry = { onRetryHost(host.server) },
+                                                onOpenNetwork = { onOpenNetwork(host.server) },
+                                                onOpenForwards = {
+                                                    onOpenPortForwards(host.server)
                                                 },
                                             )
                                         }
-                                        if (sessionExpanded) {
-                                            item(key = "tabs:$sKey") {
-                                                if (sessionItem.tabs.isEmpty()) {
-                                                    EmptySessionTabsCard(
-                                                        loading =
-                                                            host.status.connected &&
-                                                                (host.catalogLoading ||
-                                                                    !sessionItem.loaded),
-                                                        cached = sessionItem.cached,
-                                                        onOpen = {
+                                        if (hostExpanded) {
+                                            val singleSession = host.sessions.size <= 1
+                                            host.sessions.forEach { sessionItem ->
+                                                val sKey =
+                                                    sessionKey(
+                                                        host.server.id,
+                                                        sessionItem.session.id,
+                                                    )
+                                                val sessionExpanded =
+                                                    sKey !in collapsedSessions ||
+                                                        searchOpen ||
+                                                        activeOnly
+                                                item(
+                                                    key = "session-card:$sKey",
+                                                    span =
+                                                        if (singleSession) {
+                                                            StaggeredGridItemSpan.FullLine
+                                                        } else {
+                                                            StaggeredGridItemSpan.SingleLane
+                                                        },
+                                                ) {
+                                                    HomeSessionBlock(
+                                                        host = host,
+                                                        sessionItem = sessionItem,
+                                                        sessionExpanded = sessionExpanded,
+                                                        marquee = marquee,
+                                                        tabColumns =
+                                                            if (
+                                                                singleSession &&
+                                                                    sessionItem.tabs.size > 1
+                                                            ) {
+                                                                2
+                                                            } else {
+                                                                1
+                                                            },
+                                                        bottomSpacer = 0.dp,
+                                                        onToggleSession = {
+                                                            toggleSession(
+                                                                host,
+                                                                sessionItem,
+                                                                sKey,
+                                                                sessionExpanded,
+                                                            )
+                                                        },
+                                                        onLongPressSession = {
+                                                            if (host.status.connected) {
+                                                                actionSession = host to sessionItem
+                                                            }
+                                                        },
+                                                        onNewTab = {
+                                                            onNewTab(
+                                                                host.server,
+                                                                sessionItem.session.id,
+                                                            )
+                                                        },
+                                                        onOpenSession = {
                                                             onOpenSession(
                                                                 host.server,
                                                                 sessionItem.session.id,
                                                             )
                                                         },
-                                                    )
-                                                } else {
-                                                    HomeTabGroupCard(
-                                                        tabs = sessionItem.tabs,
-                                                        marquee = marquee,
                                                         onOpenTab = { tab ->
                                                             onOpenTab(
                                                                 host.server,
@@ -350,54 +523,202 @@ internal fun HomeScreen(
                                                         },
                                                     )
                                                 }
-                                                Spacer(Modifier.height(6.dp))
                                             }
+                                        }
+                                    }
+
+                                    if (filteredHosts.isEmpty()) {
+                                        item(
+                                            key = "empty-filtered",
+                                            span = StaggeredGridItemSpan.FullLine,
+                                        ) {
+                                            FilteredEmptyState(
+                                                hostFilterMode = hostFilter.mode,
+                                                activeOnly = activeOnly,
+                                                onReset = {
+                                                    hostFilter = HostFilter()
+                                                    activeOnly = false
+                                                    closeSearch()
+                                                },
+                                            )
+                                        }
+                                    }
+
+                                    if (!searchOpen && !activeOnly) {
+                                        item(
+                                            key = "add-host-footer",
+                                            span = StaggeredGridItemSpan.FullLine,
+                                        ) {
+                                            AddHostFooterCard(
+                                                onAddHost = onAddHost,
+                                                onScanQr = onScanQr,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                LazyColumn(
+                                    modifier =
+                                        Modifier.fillMaxSize()
+                                            .frostSource(dockHaze, !isLandscape && !searchOpen)
+                                            .testTag("Home list"),
+                                    state = listState,
+                                    contentPadding = listContentPadding,
+                                ) {
+                                    filteredHosts.forEachIndexed { hostIndex, host ->
+                                        val hostExpanded =
+                                            host.server.id !in collapsedHosts ||
+                                                searchOpen ||
+                                                activeOnly
+                                        item(key = "host:${host.server.id}") {
+                                            if (hostIndex > 0) Spacer(Modifier.height(14.dp))
+                                            HomeHostHeaderSection(
+                                                host = host,
+                                                expanded = hostExpanded,
+                                                networkAvailable = networkAvailable,
+                                                networkConfigError = networkConfigError,
+                                                onToggle = { toggleHost(host, hostExpanded) },
+                                                onMenu = { actionHost = host },
+                                                onRetry = { onRetryHost(host.server) },
+                                                onOpenNetwork = { onOpenNetwork(host.server) },
+                                                onOpenForwards = {
+                                                    onOpenPortForwards(host.server)
+                                                },
+                                            )
+                                        }
+
+                                        if (hostExpanded) {
+                                            host.sessions.forEach { sessionItem ->
+                                                val sKey =
+                                                    sessionKey(
+                                                        host.server.id,
+                                                        sessionItem.session.id,
+                                                    )
+                                                val sessionExpanded =
+                                                    sKey !in collapsedSessions ||
+                                                        searchOpen ||
+                                                        activeOnly
+                                                item(key = "session:$sKey") {
+                                                    HomeSessionBlock(
+                                                        host = host,
+                                                        sessionItem = sessionItem,
+                                                        sessionExpanded = sessionExpanded,
+                                                        marquee = marquee,
+                                                        tabColumns = 1,
+                                                        bottomSpacer = 6.dp,
+                                                        onToggleSession = {
+                                                            toggleSession(
+                                                                host,
+                                                                sessionItem,
+                                                                sKey,
+                                                                sessionExpanded,
+                                                            )
+                                                        },
+                                                        onLongPressSession = {
+                                                            if (host.status.connected) {
+                                                                actionSession = host to sessionItem
+                                                            }
+                                                        },
+                                                        onNewTab = {
+                                                            onNewTab(
+                                                                host.server,
+                                                                sessionItem.session.id,
+                                                            )
+                                                        },
+                                                        onOpenSession = {
+                                                            onOpenSession(
+                                                                host.server,
+                                                                sessionItem.session.id,
+                                                            )
+                                                        },
+                                                        onOpenTab = { tab ->
+                                                            onOpenTab(
+                                                                host.server,
+                                                                sessionItem.session.id,
+                                                                tab,
+                                                            )
+                                                        },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (filteredHosts.isEmpty()) {
+                                        item(key = "empty-filtered") {
+                                            FilteredEmptyState(
+                                                hostFilterMode = hostFilter.mode,
+                                                activeOnly = activeOnly,
+                                                onReset = {
+                                                    hostFilter = HostFilter()
+                                                    activeOnly = false
+                                                    closeSearch()
+                                                },
+                                            )
+                                        }
+                                    }
+
+                                    if (!searchOpen && !activeOnly) {
+                                        item(key = "add-host-footer") {
+                                            Spacer(Modifier.height(14.dp))
+                                            AddHostFooterCard(
+                                                onAddHost = onAddHost,
+                                                onScanQr = onScanQr,
+                                            )
                                         }
                                     }
                                 }
                             }
 
-                            if (filteredHosts.isEmpty()) {
-                                item(key = "empty-filtered") {
-                                    FilteredEmptyState(
-                                        hostFilterMode = hostFilter.mode,
-                                        activeOnly = activeOnly,
-                                        onReset = {
-                                            hostFilter = HostFilter()
-                                            activeOnly = false
-                                            closeSearch()
-                                        },
-                                    )
-                                }
-                            }
-
-                            if (!searchOpen && !activeOnly) {
-                                item(key = "add-host-footer") {
-                                    Spacer(Modifier.height(14.dp))
-                                    AddHostFooterCard(
-                                        onAddHost = onAddHost,
-                                        onScanQr = onScanQr,
-                                    )
-                                }
+                            if (!isLandscape && !searchOpen) {
+                                HomeFloatingDock(
+                                    activeOnly = activeOnly,
+                                    hasUnreadAttention = attentionCount > 0,
+                                    hasWorking = hasAnyActivity,
+                                    hostFilterMode = hostFilter.mode,
+                                    showFilterControls = true,
+                                    haze = dockHaze,
+                                    onSettings = onOpenSettings,
+                                    onSearch = onSearchButton,
+                                    onHostFilter = { hostFilterSheetOpen = true },
+                                    onEyeTap = { activeOnly = !activeOnly },
+                                    onEyeLongPress = onOpenActivityDrawer,
+                                    modifier = Modifier.align(Alignment.BottomCenter),
+                                )
                             }
                         }
+                    }
+                }
 
-                        if (!searchOpen) {
-                            HomeFloatingDock(
-                                activeOnly = activeOnly,
-                                hasUnreadAttention = attentionCount > 0,
-                                hasWorking = hasAnyActivity,
-                                hostFilterMode = hostFilter.mode,
-                                showFilterControls = true,
-                                haze = dockHaze,
-                                onSettings = onOpenSettings,
-                                onSearch = { searchOpen = true },
-                                onHostFilter = { hostFilterSheetOpen = true },
-                                onEyeTap = { activeOnly = !activeOnly },
-                                onEyeLongPress = onOpenActivityDrawer,
-                                modifier = Modifier.align(Alignment.BottomCenter),
-                            )
+                if (isLandscape) {
+                    Row(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.weight(1f)
+                                .fillMaxHeight()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
+                                ),
+                            contentAlignment = Alignment.TopStart,
+                        ) {
+                            HostsPane()
                         }
+                        HomeLandscapeRail(
+                            activeOnly = activeOnly,
+                            searchOpen = searchOpen,
+                            hasUnreadAttention = attentionCount > 0,
+                            hasWorking = hasAnyActivity,
+                            hostFilterMode = hostFilter.mode,
+                            showFilterControls = true,
+                            onSettings = onOpenSettings,
+                            onSearch = onSearchButton,
+                            onHostFilter = { hostFilterSheetOpen = true },
+                            onEyeTap = { activeOnly = !activeOnly },
+                            onEyeLongPress = onOpenActivityDrawer,
+                        )
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        HostsPane()
                     }
                 }
             }
@@ -740,10 +1061,84 @@ private fun HomeSessionHeaderRow(
 }
 
 @Composable
+private fun HomeHostHeaderSection(
+    host: HomeHostItem,
+    expanded: Boolean,
+    networkAvailable: Boolean?,
+    networkConfigError: String?,
+    onToggle: () -> Unit,
+    onMenu: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenNetwork: () -> Unit,
+    onOpenForwards: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        HostHeaderRow(
+            host = host,
+            expanded = expanded,
+            onToggle = onToggle,
+            onMenu = onMenu,
+        )
+        HostTelemetryAndNotices(
+            host = host,
+            networkAvailable = networkAvailable,
+            networkConfigError = networkConfigError,
+            onRetry = onRetry,
+            onOpenNetwork = onOpenNetwork,
+            onOpenForwards = onOpenForwards,
+        )
+    }
+}
+
+@Composable
+private fun HomeSessionBlock(
+    host: HomeHostItem,
+    sessionItem: HomeSessionItem,
+    sessionExpanded: Boolean,
+    marquee: RainbowMarquee?,
+    tabColumns: Int,
+    bottomSpacer: Dp,
+    onToggleSession: () -> Unit,
+    onLongPressSession: () -> Unit,
+    onNewTab: () -> Unit,
+    onOpenSession: () -> Unit,
+    onOpenTab: (HomeTabItem) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        HomeSessionHeaderRow(
+            session = sessionItem,
+            connected = host.status.connected,
+            expanded = sessionExpanded,
+            onToggle = onToggleSession,
+            onLongPress = onLongPressSession,
+            onNewTab = onNewTab,
+        )
+        if (sessionExpanded) {
+            if (sessionItem.tabs.isEmpty()) {
+                EmptySessionTabsCard(
+                    loading = host.status.connected && (host.catalogLoading || !sessionItem.loaded),
+                    cached = sessionItem.cached,
+                    onOpen = onOpenSession,
+                )
+            } else {
+                HomeTabGroupCard(
+                    tabs = sessionItem.tabs,
+                    marquee = marquee,
+                    onOpenTab = onOpenTab,
+                    columns = tabColumns,
+                )
+            }
+            if (bottomSpacer > 0.dp) Spacer(Modifier.height(bottomSpacer))
+        }
+    }
+}
+
+@Composable
 private fun HomeTabGroupCard(
     tabs: List<HomeTabItem>,
     marquee: RainbowMarquee?,
     onOpenTab: (HomeTabItem) -> Unit,
+    columns: Int = 1,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(
@@ -752,16 +1147,49 @@ private fun HomeTabGroupCard(
             .background(scheme.surface)
             .border(0.5.dp, scheme.outlineVariant, RexTokens.shape.card),
     ) {
-        tabs.forEachIndexed { index, tab ->
-            if (index > 0) {
-                Box(
-                    Modifier.padding(start = HOME_KEY_TEXT)
-                        .fillMaxWidth()
-                        .height(0.5.dp)
-                        .background(scheme.outlineVariant),
-                )
+        if (columns <= 1) {
+            tabs.forEachIndexed { index, tab ->
+                if (index > 0) {
+                    Box(
+                        Modifier.padding(start = HOME_KEY_TEXT)
+                            .fillMaxWidth()
+                            .height(0.5.dp)
+                            .background(scheme.outlineVariant),
+                    )
+                }
+                HomeTabRow(tab = tab, marquee = marquee, onClick = { onOpenTab(tab) })
             }
-            HomeTabRow(tab = tab, marquee = marquee, onClick = { onOpenTab(tab) })
+        } else {
+            val rows = tabs.chunked(columns)
+            rows.forEachIndexed { rowIndex, rowTabs ->
+                if (rowIndex > 0) {
+                    Box(
+                        Modifier.fillMaxWidth().height(0.5.dp).background(scheme.outlineVariant),
+                    )
+                }
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    for (colIndex in 0 until columns) {
+                        val tab = rowTabs.getOrNull(colIndex)
+                        if (tab != null) {
+                            if (colIndex > 0) {
+                                Box(
+                                    Modifier.width(0.5.dp)
+                                        .fillMaxHeight()
+                                        .background(scheme.outlineVariant),
+                                )
+                            }
+                            HomeTabRow(
+                                tab = tab,
+                                marquee = marquee,
+                                onClick = { onOpenTab(tab) },
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                            )
+                        } else {
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -771,6 +1199,7 @@ private fun HomeTabRow(
     tab: HomeTabItem,
     marquee: RainbowMarquee?,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalTerminalPalette.current.dark
@@ -822,7 +1251,8 @@ private fun HomeTabRow(
         }
 
     Row(
-        Modifier.fillMaxWidth()
+        modifier
+            .fillMaxWidth()
             .heightIn(min = 60.dp)
             .background(rowSurface)
             .clickable(role = Role.Button, onClick = onClick)
@@ -998,25 +1428,25 @@ private fun EmptyHomeState(
     onAddHost: () -> Unit,
     onScanQr: () -> Unit,
     onStartShowcase: (() -> Unit)?,
+    isLandscape: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .windowInsetsPadding(
+                if (isLandscape) {
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Bottom,
+                    )
+                } else {
+                    WindowInsets.safeDrawing
+                },
+            )
             .padding(horizontal = 32.dp)
-            .padding(bottom = 72.dp),
+            .padding(bottom = if (isLandscape) 0.dp else 72.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Box(
-            Modifier.size(64.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(scheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            ServerGlyph(ServerIcon.DESKTOP, Modifier.size(30.dp), scheme.primary)
-        }
-        Spacer(Modifier.height(20.dp))
         Text(
             stringResource(R.string.home_welcome_title),
             style = MaterialTheme.typography.headlineSmall,
@@ -1196,7 +1626,7 @@ private fun HomeFloatingDock(
     hasWorking: Boolean,
     hostFilterMode: HostFilterMode,
     showFilterControls: Boolean,
-    haze: HazeState,
+    haze: HazeState?,
     onSettings: () -> Unit,
     onSearch: () -> Unit,
     onHostFilter: () -> Unit,
@@ -1204,32 +1634,20 @@ private fun HomeFloatingDock(
     onEyeLongPress: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val dark = LocalTerminalPalette.current.dark
-    val haptic = LocalHapticFeedback.current
-    val settingsLabel = stringResource(R.string.preferences)
-    val searchLabel = stringResource(R.string.home_search_action)
-    val filterLabel = stringResource(R.string.home_host_filter_title)
-    val eyeLabel = stringResource(R.string.home_eye_filter)
     val filtered = hostFilterMode != HostFilterMode.ALL
 
     Box(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = HOME_PAGE_PADDING, vertical = 16.dp),
+            .padding(horizontal = HOME_PAGE_PADDING, vertical = 16.dp)
+            .testTag("Home bottom dock"),
     ) {
-        Box(
-            Modifier.align(Alignment.BottomStart)
-                .size(56.dp)
-                .floatingPlate(haze, CircleShape)
-                .clickable(role = Role.Button, onClick = onSettings)
-                .semantics { contentDescription = settingsLabel }
-                .testTag("Home settings button"),
-            contentAlignment = Alignment.Center,
-        ) {
-            ChromeSymbol(ChromeIcon.SETTINGS, Modifier.size(23.dp), scheme.onSurface)
-        }
+        HomeSettingsButton(
+            haze = haze,
+            onClick = onSettings,
+            modifier = Modifier.align(Alignment.BottomStart),
+        )
 
         if (showFilterControls) {
             Row(
@@ -1237,108 +1655,285 @@ private fun HomeFloatingDock(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(
-                    Modifier.height(56.dp)
-                        .floatingPlate(haze, RexTokens.shape.pill)
-                        .padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        Modifier.size(48.dp)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = onSearch)
-                            .semantics { contentDescription = searchLabel }
-                            .testTag("Home search button"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ChromeSymbol(ChromeIcon.SEARCH, Modifier.size(21.dp), scheme.onSurface)
-                    }
-                    Box(
-                        Modifier.size(48.dp)
-                            .clip(CircleShape)
-                            .then(
-                                if (filtered) Modifier.background(scheme.secondaryContainer)
-                                else Modifier,
-                            )
-                            .clickable(role = Role.Button, onClick = onHostFilter)
-                            .semantics { contentDescription = filterLabel }
-                            .testTag("Home filter button"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ChromeSymbol(
-                            ChromeIcon.FILTER,
-                            Modifier.size(20.dp),
-                            if (filtered) scheme.primary else scheme.onSurface,
-                        )
-                    }
-                }
-
-                Box {
-                    Box(
-                        Modifier.size(56.dp)
-                            .floatingPlate(
-                                haze = haze,
-                                shape = CircleShape,
-                                active = activeOnly,
-                            )
-                            .combinedClickable(
-                                role = Role.Button,
-                                onClick = onEyeTap,
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onEyeLongPress()
-                                },
-                            )
-                            .semantics { contentDescription = eyeLabel }
-                            .testTag("Home eye button"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        ChromeSymbol(
-                            ChromeIcon.EYE,
-                            Modifier.size(22.dp),
-                            if (activeOnly) scheme.primary else scheme.onSurface,
-                        )
-                    }
-                    if (!activeOnly && (hasUnreadAttention || hasWorking)) {
-                        val dotTint =
-                            if (hasUnreadAttention) {
-                                if (dark) Color(0xFFFFD60A) else Color(0xFFB45309)
-                            } else scheme.primary
-                        StatusDot(
-                            color = dotTint,
-                            size = 9.dp,
-                            ringColor = scheme.surfaceContainerHigh,
-                            modifier =
-                                Modifier.align(Alignment.TopEnd).offset(x = (-7).dp, y = 7.dp),
-                        )
-                    }
-                }
+                HomeSearchFilterPill(
+                    vertical = false,
+                    searchActive = false,
+                    filtered = filtered,
+                    haze = haze,
+                    onSearch = onSearch,
+                    onHostFilter = onHostFilter,
+                )
+                HomeEyeButton(
+                    activeOnly = activeOnly,
+                    hasUnreadAttention = hasUnreadAttention,
+                    hasWorking = hasWorking,
+                    haze = haze,
+                    onTap = onEyeTap,
+                    onLongPress = onEyeLongPress,
+                )
             }
         }
     }
 }
 
 @Composable
+private fun HomeLandscapeRail(
+    activeOnly: Boolean,
+    searchOpen: Boolean,
+    hasUnreadAttention: Boolean,
+    hasWorking: Boolean,
+    hostFilterMode: HostFilterMode,
+    showFilterControls: Boolean,
+    onSettings: () -> Unit,
+    onSearch: () -> Unit,
+    onHostFilter: () -> Unit,
+    onEyeTap: () -> Unit,
+    onEyeLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val filtered = hostFilterMode != HostFilterMode.ALL
+
+    BoxWithConstraints(
+        modifier
+            .fillMaxHeight()
+            .windowInsetsPadding(
+                WindowInsets.systemBars
+                    .union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.End + WindowInsetsSides.Vertical),
+            )
+            .width(HOME_RAIL_WIDTH)
+            .testTag("Home landscape rail"),
+    ) {
+        val needsScroll = maxHeight < 280.dp
+        val spacingArrangement =
+            if (needsScroll) Arrangement.spacedBy(12.dp) else Arrangement.SpaceBetween
+        Column(
+            Modifier.fillMaxWidth()
+                .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .heightIn(min = maxHeight)
+                .padding(vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = spacingArrangement,
+        ) {
+            if (showFilterControls) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    HomeSearchFilterPill(
+                        vertical = true,
+                        searchActive = searchOpen,
+                        filtered = filtered,
+                        haze = null,
+                        onSearch = onSearch,
+                        onHostFilter = onHostFilter,
+                    )
+                    HomeEyeButton(
+                        activeOnly = activeOnly,
+                        hasUnreadAttention = hasUnreadAttention,
+                        hasWorking = hasWorking,
+                        haze = null,
+                        onTap = onEyeTap,
+                        onLongPress = onEyeLongPress,
+                    )
+                }
+            } else {
+                Spacer(Modifier.height(0.dp))
+            }
+
+            HomeSettingsButton(haze = null, onClick = onSettings)
+        }
+    }
+}
+
+@Composable
+private fun HomeSettingsButton(
+    haze: HazeState?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val settingsLabel = stringResource(R.string.preferences)
+    Box(
+        modifier
+            .size(56.dp)
+            .floatingPlate(haze, CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = settingsLabel }
+            .testTag("Home settings button"),
+        contentAlignment = Alignment.Center,
+    ) {
+        ChromeSymbol(ChromeIcon.SETTINGS, Modifier.size(23.dp), scheme.onSurface)
+    }
+}
+
+@Composable
+private fun HomeSearchFilterPill(
+    vertical: Boolean,
+    searchActive: Boolean,
+    filtered: Boolean,
+    haze: HazeState?,
+    onSearch: () -> Unit,
+    onHostFilter: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val searchLabel = stringResource(R.string.home_search_action)
+    val filterLabel = stringResource(R.string.home_host_filter_title)
+
+    @Composable
+    fun SearchSegment() {
+        Box(
+            Modifier.size(48.dp)
+                .clip(CircleShape)
+                .then(
+                    if (searchActive) Modifier.background(scheme.secondaryContainer) else Modifier,
+                )
+                .clickable(role = Role.Button, onClick = onSearch)
+                .semantics { contentDescription = searchLabel }
+                .testTag("Home search button"),
+            contentAlignment = Alignment.Center,
+        ) {
+            ChromeSymbol(
+                ChromeIcon.SEARCH,
+                Modifier.size(21.dp),
+                if (searchActive) scheme.primary else scheme.onSurface,
+            )
+        }
+    }
+
+    @Composable
+    fun FilterSegment() {
+        Box(
+            Modifier.size(48.dp)
+                .clip(CircleShape)
+                .then(
+                    if (filtered) Modifier.background(scheme.secondaryContainer) else Modifier,
+                )
+                .clickable(role = Role.Button, onClick = onHostFilter)
+                .semantics { contentDescription = filterLabel }
+                .testTag("Home filter button"),
+            contentAlignment = Alignment.Center,
+        ) {
+            ChromeSymbol(
+                ChromeIcon.FILTER,
+                Modifier.size(20.dp),
+                if (filtered) scheme.primary else scheme.onSurface,
+            )
+        }
+    }
+
+    if (vertical) {
+        Column(
+            modifier
+                .width(56.dp)
+                .floatingPlate(haze, RexTokens.shape.pill)
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            SearchSegment()
+            FilterSegment()
+        }
+    } else {
+        Row(
+            modifier
+                .height(56.dp)
+                .floatingPlate(haze, RexTokens.shape.pill)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SearchSegment()
+            FilterSegment()
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun HomeEyeButton(
+    activeOnly: Boolean,
+    hasUnreadAttention: Boolean,
+    hasWorking: Boolean,
+    haze: HazeState?,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = LocalTerminalPalette.current.dark
+    val haptic = LocalHapticFeedback.current
+    val eyeLabel = stringResource(R.string.home_eye_filter)
+
+    Box(modifier) {
+        Box(
+            Modifier.size(56.dp)
+                .floatingPlate(
+                    haze = haze,
+                    shape = CircleShape,
+                    active = activeOnly,
+                )
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onTap,
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongPress()
+                    },
+                )
+                .semantics { contentDescription = eyeLabel }
+                .testTag("Home eye button"),
+            contentAlignment = Alignment.Center,
+        ) {
+            ChromeSymbol(
+                ChromeIcon.EYE,
+                Modifier.size(22.dp),
+                if (activeOnly) scheme.primary else scheme.onSurface,
+            )
+        }
+        if (!activeOnly && (hasUnreadAttention || hasWorking)) {
+            val dotTint =
+                if (hasUnreadAttention) {
+                    if (dark) Color(0xFFFFD60A) else Color(0xFFB45309)
+                } else scheme.primary
+            StatusDot(
+                color = dotTint,
+                size = 9.dp,
+                ringColor = scheme.surfaceContainerHigh,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-7).dp, y = 7.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun Modifier.floatingPlate(
-    haze: HazeState,
+    haze: HazeState?,
     shape: Shape,
     active: Boolean = false,
 ): Modifier {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalTerminalPalette.current.dark
     val tint = if (active) scheme.secondaryContainer else scheme.surfaceContainerHigh
-    return shadow(
+    val elevated =
+        shadow(
             elevation = if (dark) 0.dp else 6.dp,
             shape = shape,
             clip = false,
         )
-        .paneFrost(
+    return if (haze != null) {
+        elevated.paneFrost(
             haze = haze,
             shape = shape,
             active = active,
             tint = tint,
             opacity = 0.78f,
         )
+    } else {
+        elevated
+            .clip(shape)
+            .background(tint)
+            .border(RexTokens.frost.edgeWidth, scheme.outlineVariant, shape)
+    }
 }
 
 @Composable
