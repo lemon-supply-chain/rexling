@@ -25,6 +25,7 @@ internal fun phaseLabel(phase: String): String =
             "reconnecting" -> R.string.status_reconnecting
             "paused" -> R.string.status_paused
             "error" -> R.string.status_failed
+            "local_network_permission" -> R.string.status_local_network_required
             "preview" -> R.string.status_preview
             else -> R.string.status_disconnected
         },
@@ -37,6 +38,8 @@ internal fun connectionNoticeText(
     configError: String? = null,
 ): String? =
     when {
+        phase == "local_network_permission" ->
+            stringResource(R.string.connection_allow_local_network)
         phase !in listOf("connecting", "reconnecting", "error") -> null
         configError != null -> configError
         network == false -> stringResource(R.string.waiting_network_input_paused)
@@ -71,12 +74,18 @@ internal fun ConnectionNotice(
                 fontSize = 11.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            val permissionRequired = phase == "local_network_permission"
             TextButton(
                 onClick = onRetry,
-                enabled = network != false,
+                enabled = permissionRequired || network != false,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
             ) {
-                Text(stringResource(R.string.retry_now), fontSize = 11.sp)
+                Text(
+                    stringResource(
+                        if (permissionRequired) R.string.allow_access else R.string.retry_now,
+                    ),
+                    fontSize = 11.sp,
+                )
             }
         }
     }

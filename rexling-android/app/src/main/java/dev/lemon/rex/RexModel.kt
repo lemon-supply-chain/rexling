@@ -309,6 +309,17 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         preferences.edit { putString("keep_screen_awake", value.name) }
     }
 
+    internal var backgroundConnectionMinutes by
+        mutableIntStateOf(preferences.getInt("background_connection_minutes", 0).coerceIn(0, 30))
+        private set
+
+    internal fun changeBackgroundConnectionMinutes(value: Int) {
+        val minutes = value.coerceIn(0, 30)
+        if (backgroundConnectionMinutes == minutes) return
+        backgroundConnectionMinutes = minutes
+        preferences.edit { putInt("background_connection_minutes", minutes) }
+    }
+
     internal var immersiveStatusBar by
         mutableStateOf(preferences.getBoolean("immersive_status_bar", false))
         private set
@@ -848,6 +859,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
 
     private var foreground = true
     private var networkJob: Job? = null
+    private val networkChecks = mutableMapOf<String, Job>()
+    private var localNetworkBlocked by mutableStateOf(emptySet<String>())
+
+    internal fun needsLocalNetwork(id: String) = id in localNetworkBlocked
+
     private val networkMonitor =
         NetworkMonitor(application) { change ->
             viewModelScope.launch {
@@ -860,8 +876,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
                         if (foreground)
                             connections
                                 .filterKeys { it in desired }
-                                .values
-                                .forEach { it.networkChanged(change) }
+                                .forEach { (id, client) ->
+                                    if (change.available && needsLocalNetwork(id))
+                                        connectServer(id, select = false)
+                                    else client.networkChanged(change)
+                                }
                     }
                 }
             }
@@ -890,7 +909,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     init {
         viewModelScope.launch {
             NetworkSettings.revision.drop(1).collect {
-                connections.filterKeys { it in desired }.values.forEach { it.retryNow() }
+                desired.forEach { retryServer(it) }
                 updateHomeHosts()
             }
         }
@@ -1034,13 +1053,27 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         updateHomeHosts()
     }
 
-    internal fun retryServer(id: String) {
+    internal fun retryServer(id: String, onPermissionRequired: () -> Unit = {}) {
         if (id !in desired) {
-            connectServer(id, select = activeServerId == id)
+            connectServer(
+                id,
+                select = activeServerId == id,
+                onPermissionRequired = onPermissionRequired,
+            )
         } else {
-            connections[id]?.retryNow()
+            val profile = servers.firstOrNull { it.id == id } ?: return
+            startServer(
+                profile,
+                connection(profile),
+                retry = true,
+                onPermissionRequired = onPermissionRequired,
+            )
         }
         updateHomeHosts()
+    }
+
+    internal fun localNetworkPermissionGranted() {
+        localNetworkBlocked.forEach { id -> retryServer(id) }
     }
 
     internal fun openHomeSession(serverId: String, sessionId: String) {
@@ -1160,7 +1193,9 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         val snapshots = activeProfiles.map { profile ->
             val client = connections[profile.id]
             val state = client?.chromeState?.value ?: AppState()
-            val status = serverStatuses[profile.id] ?: ServerStatus()
+            val status =
+                if (needsLocalNetwork(profile.id)) ServerStatus("local_network_permission", "")
+                else serverStatuses[profile.id] ?: ServerStatus()
             val route = runCatching {
                 NetworkSettings.route(profile.endpoint)
             }
@@ -1348,7 +1383,11 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         updateHomeHosts()
     }
 
-    fun connectServer(id: String, select: Boolean = true) {
+    fun connectServer(
+        id: String,
+        select: Boolean = true,
+        onPermissionRequired: () -> Unit = {},
+    ) {
         if (DebugShowcase.isProfile(id)) {
             if (!showcaseActive) return
             val profile = DebugShowcase.profile() ?: return
@@ -1378,20 +1417,61 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         }
         desired = desired + id
         persist()
-        viewModelScope.launch {
+        startServer(profile, client, onPermissionRequired = onPermissionRequired)
+    }
+
+    private fun startServer(
+        profile: ServerProfile,
+        client: RexConnection,
+        resume: Boolean = false,
+        retry: Boolean = false,
+        onPermissionRequired: () -> Unit = {},
+    ) {
+        if (!foreground) return
+        val id = profile.id
+        networkChecks.remove(id)?.cancel()
+        networkChecks[id] = viewModelScope.launch {
             NetworkSettings.awaitInitialized()
-            if (client.state.value.phase in listOf("disconnected", "error", "preview"))
-                client.connect(profile.endpoint)
-            else if (foreground && client.state.value.phase == "paused") client.resume()
+            if (
+                NetworkSettings.requiresLocalNetworkPermission(
+                    profile.endpoint,
+                    NetworkSettings.route(profile.endpoint),
+                )
+            ) {
+                localNetworkBlocked = localNetworkBlocked + id
+                if (
+                    client.state.value.phase in
+                        listOf("connected", "connecting", "reconnecting", "paused")
+                )
+                    client.pause()
+                updateHomeHosts()
+                onPermissionRequired()
+            } else {
+                val wasBlocked = needsLocalNetwork(id)
+                localNetworkBlocked = localNetworkBlocked - id
+                if (wasBlocked) updateHomeHosts()
+                when {
+                    client.state.value.phase in listOf("disconnected", "error", "preview") -> {
+                        if (resume || wasBlocked) client.resume()
+                        client.connect(profile.endpoint)
+                    }
+                    resume || client.state.value.phase == "paused" -> client.resume()
+                    retry -> client.retryNow()
+                }
+            }
         }
     }
 
     /** The legacy URL form also adds a new host without disconnecting existing ones. */
-    fun connect(endpoint: String): String? = runCatching {
+    fun connect(endpoint: String, onPermissionRequired: () -> Unit = {}): String? = runCatching {
         val normalized = ServerProfile.normalizeEndpoint(endpoint)
         val existing = servers.firstOrNull { it.endpoint == normalized }
-        if (existing != null) connectServer(existing.id)
-        else saveServer(null, "", normalized)?.let { throw IllegalArgumentException(it) }
+        if (existing != null)
+            connectServer(existing.id, onPermissionRequired = onPermissionRequired)
+        else
+            saveServer(null, "", normalized, onPermissionRequired = onPermissionRequired)?.let {
+                throw IllegalArgumentException(it)
+            }
     }
         .exceptionOrNull()
         ?.message
@@ -1418,6 +1498,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         label: String,
         endpoint: String,
         icon: ServerIcon? = null,
+        onPermissionRequired: () -> Unit = {},
     ): String? = runCatching {
         val profile =
             ServerProfile.create(
@@ -1450,7 +1531,7 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             activeClient = client
             client.visible = true
         }
-        connectServer(profile.id)
+        connectServer(profile.id, onPermissionRequired = onPermissionRequired)
         updateActivity()
     }
         .exceptionOrNull()
@@ -1461,6 +1542,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
             stopShowcase()
             return
         }
+        networkChecks.remove(id)?.cancel()
+        localNetworkBlocked = localNetworkBlocked - id
         desired = desired - id
         persist()
         connections[id]?.let {
@@ -1497,6 +1580,8 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
 
     fun previewServer(id: String) {
         if (id != activeServerId) return
+        networkChecks.remove(id)?.cancel()
+        localNetworkBlocked = localNetworkBlocked - id
         desired = desired - id
         persist()
         activeClient.preview()
@@ -1516,14 +1601,21 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
         foreground = false
         updateActivity()
         networkJob?.cancel()
+        networkChecks.values.forEach { it.cancel() }
+        networkChecks.clear()
         networkMonitor.stop()
-        connections.values.forEach { it.pause() }
+        connections.values.forEach { it.pause(backgroundConnectionMinutes) }
     }
 
     fun resume() {
         foreground = true
         networkMonitor.start()
-        connections.values.forEach { it.resume() }
+        LocalNetworkPermission.refresh(getApplication())
+        connections.forEach { (id, client) ->
+            val profile = servers.firstOrNull { it.id == id }
+            if (profile != null && id in desired) startServer(profile, client, resume = true)
+            else client.resume()
+        }
         tryOpenAlert()
         BackgroundAlerts.reconcile(getApplication())
     }

@@ -942,4 +942,18 @@
     <string name="settings_cat_keyboard">Keyboard &amp; shortcuts</string>
     <string name="settings_state_on">On</string>
     <string name="settings_state_off">Off</string>
+    <string name="status_local_network_required">Permission needed</string>
+    <string name="connection_allow_local_network">Allow local network access to connect to this server</string>
+    <string name="allow_access">Allow access</string>
+    <string name="allow_local_network_to_connect">Allow local network access to connect</string>
+    <string name="allow_local_network_to_connect_period">Allow local network access to connect to this server.</string>
+    <string name="allow_local_network_access">Allow local network access</string>
+    <string name="local_network_access_denied">Local network access was denied.</string>
+    <string name="server_check_verify_ssh_fingerprint">Verify the SSH fingerprint when connecting</string>
+    <string name="server_check_ssh_host_key_changed">SSH host key changed · Review the fingerprint when connecting</string>
+    <string name="server_check_local_network_needed">Local network access is needed to check this server</string>
+    <string name="keep_connection_open_in_background">Keep connection open in background</string>
+    <string name="keep_connection_open_in_background_desc">Rexling keeps the server connection open for this long after you leave the app, so it reopens faster. Off closes it right away.</string>
+    <string name="background_keep_alive_one_minute">1 minute</string>
+    <string name="background_keep_alive_minutes_format">%1$d minutes</string>
 </resources>

@@ -145,16 +145,28 @@ internal sealed interface ServerUrlCheck {
 
     data object Checking : ServerUrlCheck
 
+    data object VerifySshHost : ServerUrlCheck
+
+    data object SshHostKeyChanged : ServerUrlCheck
+
+    data object LocalNetworkPermission : ServerUrlCheck
+
     data class Reachable(val version: String) : ServerUrlCheck
 
     data class Error(@param:StringRes val reasonRes: Int) : ServerUrlCheck
 }
 
+internal fun serverCheckFailureState(error: String): ServerUrlCheck =
+    when {
+        "SSH probe requires host verification" in error -> ServerUrlCheck.VerifySshHost
+        "SSH probe detected a changed host key" in error -> ServerUrlCheck.SshHostKeyChanged
+        else -> ServerUrlCheck.Error(serverCheckFailure(error))
+    }
+
 @StringRes
 internal fun serverCheckFailure(error: String): Int {
     val message = error.lowercase(Locale.ROOT)
     return when {
-        "verify this ssh host" in message -> R.string.server_check_verify_ssh
         "rex is not running" in message -> R.string.server_check_rex_not_running
         "unable to authenticate" in message -> R.string.server_check_ssh_auth
         "connection refused" in message -> R.string.server_check_refused

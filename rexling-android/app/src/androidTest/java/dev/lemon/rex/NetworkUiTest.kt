@@ -124,6 +124,33 @@ class NetworkUiTest {
     }
 
     @Test
+    fun backgroundConnectionGraceCanBeSetAndTurnedOff() {
+        var minutes by mutableStateOf(0)
+        compose.setContent {
+            MaterialTheme {
+                NetworkSheet(
+                    backgroundConnectionMinutes = minutes,
+                    onBackgroundConnectionMinutes = { minutes = it },
+                ) {}
+            }
+        }
+        val slider =
+            compose.onNodeWithContentDescription(
+                appString(R.string.keep_connection_open_in_background),
+            )
+        slider.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) {
+            it(30f)
+        }
+        compose
+            .onNodeWithText(appString(R.string.background_keep_alive_minutes_format, 30))
+            .assertIsDisplayed()
+        slider.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) {
+            it(0f)
+        }
+        compose.runOnIdle { assertEquals(0, minutes) }
+    }
+
+    @Test
     fun serverEditorOffersPerServerNetworkAndSetup() {
         var dark by mutableStateOf(false)
         var editor by mutableStateOf(false)

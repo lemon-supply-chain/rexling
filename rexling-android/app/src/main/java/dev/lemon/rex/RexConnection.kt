@@ -601,6 +601,7 @@ internal class RexConnection(
     private var lastPalette: TerminalPalette = TerminalPalette.Dark
     private var resizeJob: Job? = null
     private var lastSize = 0 to 0
+    private var backgroundConnectionUntil = 0L
 
     /** One settled PTY size. A redraw or a recomposition never counts as a new one. */
     private data class PaneSize(
@@ -846,6 +847,7 @@ internal class RexConnection(
             cancelKeyRepeats()
         if (!next.controlled || old.selectedBlock != next.selectedBlock) resetModifiers()
         publishActivityState(next)
+        if (old.phase == "paused" && next.connected) sendMirror()
         queueDisplay(next)
         hasSemanticPrompts = next.screen?.hasSemanticPrompt == true
         hasScreen = next.screen != null
@@ -1629,13 +1631,16 @@ internal class RexConnection(
         if (state.value.selectedBlock.isNotBlank()) command("release")
     }
 
-    fun pause() {
+    fun pause(keepAliveMinutes: Int = 0) {
         presentation.flush()
         pendingTabOrder = null
         pendingPaneOrder = null
         cancelDisplay()
         cancelKeyRepeats()
         navigationRequest = NavigationRequest()
+        if (foreground || keepAliveMinutes == 0)
+            backgroundConnectionUntil =
+                android.os.SystemClock.elapsedRealtime() + keepAliveMinutes * 60_000L
         foreground = false
         dropResize()
         controlModifier = false
@@ -1648,17 +1653,19 @@ internal class RexConnection(
                 phase = if (state.value.connected) "paused" else state.value.phase,
             ),
         )
-        command("pause")
+        command("pause", "keepAliveSeconds" to (keepAliveMinutes * 60))
     }
 
     fun resume() {
         policyInput = null
+        val backgroundExpired =
+            !foreground && android.os.SystemClock.elapsedRealtime() >= backgroundConnectionUntil
         if (!foreground) {
             activation.resume()
             restoreWorkspace = true
         }
         foreground = true
-        command("resume")
+        command("resume", "backgroundExpired" to backgroundExpired)
     }
 
     fun toggleControl() {

@@ -3,6 +3,8 @@ package dev.lemon.rex
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.filters.SdkSuppress
+import androidx.test.platform.app.InstrumentationRegistry
 import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicReference
 import okhttp3.Response
@@ -12,11 +14,61 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeFalse
 import org.junit.Rule
 import org.junit.Test
 
 class ServerUrlCheckTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test
+    fun anUnverifiedSshHostShowsVerificationWithoutAReachabilityClaim() {
+        val profile = ServerProfile.create("Unknown SSH host", "ssh://tester@127.0.0.1:1")
+        ui.setContent { MaterialTheme { ServerEditor(profile, {}) { _, _, _ -> null } } }
+        val message = appString(R.string.server_check_verify_ssh_fingerprint)
+        ui.waitUntil(8_000) { ui.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(message).assertIsDisplayed()
+        ui.onNodeWithText("Can’t reach server", substring = true).assertDoesNotExist()
+        ui.onNodeWithText("Reachable", substring = true).assertDoesNotExist()
+    }
+
+    @SdkSuppress(minSdkVersion = 37)
+    @Test
+    fun aLanDraftRequestsPermissionBeforeSavingAndExplainsDenial() {
+        assumeFalse(
+            LocalNetworkPermission.available(
+                InstrumentationRegistry.getInstrumentation().targetContext,
+            ),
+        )
+        val profile = ServerProfile.create("LAN SSH host", "ssh://tester@rexling-test.local")
+        var requests = 0
+        var saves = 0
+        ui.setContent {
+            MaterialTheme {
+                ServerEditor(
+                    profile,
+                    {},
+                    requestLocalNetwork = { _, denied ->
+                        requests++
+                        denied()
+                    },
+                ) { _, _, _ ->
+                    saves++
+                    null
+                }
+            }
+        }
+        val message = appString(R.string.server_check_local_network_needed)
+        ui.waitUntil(8_000) { ui.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText(appString(R.string.allow_local_network_access)).assertIsDisplayed()
+        ui.onNodeWithText(appString(R.string.save), substring = false).performClick()
+        val denied = appString(R.string.allow_local_network_to_connect_period)
+        ui.waitUntil(8_000) { ui.onAllNodesWithText(denied).fetchSemanticsNodes().isNotEmpty() }
+        ui.runOnIdle {
+            assertEquals(1, requests)
+            assertEquals(0, saves)
+        }
+    }
 
     @Test
     fun addServerChecksTheDraftWithoutSavingIt() {

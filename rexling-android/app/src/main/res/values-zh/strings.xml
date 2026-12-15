@@ -935,4 +935,18 @@
     <string name="settings_cat_keyboard">键盘与快捷键</string>
     <string name="settings_state_on">开启</string>
     <string name="settings_state_off">关闭</string>
+    <string name="status_local_network_required">需要权限</string>
+    <string name="connection_allow_local_network">请允许本地网络权限以连接到此服务器</string>
+    <string name="allow_access">允许访问</string>
+    <string name="allow_local_network_to_connect">允许本地网络权限以连接</string>
+    <string name="allow_local_network_to_connect_period">请允许本地网络权限以连接到此服务器。</string>
+    <string name="allow_local_network_access">允许访问本地网络</string>
+    <string name="local_network_access_denied">本地网络权限已被拒绝。</string>
+    <string name="server_check_verify_ssh_fingerprint">连接时请验证 SSH 指纹</string>
+    <string name="server_check_ssh_host_key_changed">SSH 主机密钥已变更 · 连接时请核对指纹</string>
+    <string name="server_check_local_network_needed">检查此服务器需要本地网络访问权限</string>
+    <string name="keep_connection_open_in_background">后台保持连接</string>
+    <string name="keep_connection_open_in_background_desc">离开应用后，Rexling 会在设定时长内保持服务器连接不断开，以加快重新打开的速度；关闭则立即断开。</string>
+    <string name="background_keep_alive_one_minute">1 分钟</string>
+    <string name="background_keep_alive_minutes_format">%1$d 分钟</string>
 </resources>

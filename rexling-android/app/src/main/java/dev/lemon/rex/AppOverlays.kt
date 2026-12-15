@@ -69,6 +69,7 @@ internal fun AppSharedOverlays(
     model: RexModel,
     overlays: AppOverlayController,
     hazeState: HazeState,
+    requestLocalNetwork: LocalNetworkRequest = { _, denied -> denied() },
     withUploadNetwork: (() -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
@@ -248,6 +249,9 @@ internal fun AppSharedOverlays(
                             model.activeServer,
                             activeStatus,
                             hazeState = hazeState,
+                            backgroundConnectionMinutes = model.backgroundConnectionMinutes,
+                            onBackgroundConnectionMinutes =
+                                model::changeBackgroundConnectionMinutes,
                         ) {
                             closeRoute()
                         }
@@ -305,6 +309,8 @@ internal fun AppSharedOverlays(
             server = targetServer,
             serverConnected = connected,
             hazeState = hazeState,
+            backgroundConnectionMinutes = model.backgroundConnectionMinutes,
+            onBackgroundConnectionMinutes = model::changeBackgroundConnectionMinutes,
         ) {
             overlays.networkOverrideServer = null
         }
@@ -348,7 +354,9 @@ internal fun AppSharedOverlays(
     }
 
     if (overlays.serversOpen) {
-        ServersSheet(model, hazeState = hazeState) { overlays.serversOpen = false }
+        ServersSheet(model, requestLocalNetwork = requestLocalNetwork, hazeState = hazeState) {
+            overlays.serversOpen = false
+        }
     }
 
     if (overlays.editorOpen) {
@@ -368,6 +376,7 @@ internal fun AppSharedOverlays(
                         overlays.editingServer = null
                     }
                 },
+            requestLocalNetwork = requestLocalNetwork,
             onSave = { label, url, icon -> model.saveServer(target?.id, label, url, icon) },
         )
     }

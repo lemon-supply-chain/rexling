@@ -133,6 +133,8 @@ internal object NetworkSettings {
         keyId: String?,
     ): ServerUrlCheck =
         withContext(serverChecks) {
+            if (requiresLocalNetworkPermission(endpoint, route))
+                return@withContext ServerUrlCheck.LocalNetworkPermission
             val response =
                 try {
                     val key = keyId?.let { decrypt(keyLibrary().secret(it)) }.orEmpty()
@@ -157,7 +159,7 @@ internal object NetworkSettings {
                         .filterNot { it.isISOControl() }
                         .take(100),
                 )
-            else ServerUrlCheck.Error(serverCheckFailure(failure))
+            else serverCheckFailureState(failure)
         }
 
     fun hasKey(endpoint: String) = selectedKey(endpoint) != null
@@ -202,6 +204,7 @@ internal object NetworkSettings {
 
     fun initialize(application: Context) {
         context = application.applicationContext as Application
+        LocalNetworkPermission.refresh(context)
         context.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 private var startedActivities = 0
@@ -320,6 +323,20 @@ internal object NetworkSettings {
                     }
                 }
         }
+    }
+
+    // Runs on IO so the editor and saved-server connections use the same hostname check.
+    suspend fun requiresLocalNetworkPermission(
+        endpoint: String,
+        route: ServerNetworkRoute,
+    ): Boolean {
+        if (
+            android.os.Build.VERSION.SDK_INT < 37 ||
+                route != ServerNetworkRoute.PHONE ||
+                LocalNetworkPermission.available(context)
+        )
+            return false
+        return withContext(Dispatchers.IO) { isLocalNetworkServer(context, endpoint) }
     }
 
     private fun interfaces() {

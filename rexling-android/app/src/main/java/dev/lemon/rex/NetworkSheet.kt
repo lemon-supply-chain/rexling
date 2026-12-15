@@ -16,8 +16,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -28,6 +31,8 @@ internal fun NetworkSheet(
     server: ServerProfile? = null,
     serverConnected: Boolean = false,
     hazeState: dev.chrisbanes.haze.HazeState? = null,
+    backgroundConnectionMinutes: Int = 0,
+    onBackgroundConnectionMinutes: ((Int) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -97,6 +102,40 @@ internal fun NetworkSheet(
                     NetworkSettings.route(server.endpoint),
                     serverConnected,
                 )
+            if (onBackgroundConnectionMinutes != null) {
+                val label = stringResource(R.string.keep_connection_open_in_background)
+                Column {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(label, Modifier.weight(1f), style = SettingsType.row)
+                        Text(
+                            when (backgroundConnectionMinutes) {
+                                0 -> stringResource(R.string.settings_state_off)
+                                1 -> stringResource(R.string.background_keep_alive_one_minute)
+                                else ->
+                                    stringResource(
+                                        R.string.background_keep_alive_minutes_format,
+                                        backgroundConnectionMinutes,
+                                    )
+                            },
+                            style = SettingsType.detail,
+                        )
+                    }
+                    Slider(
+                        backgroundConnectionMinutes.toFloat(),
+                        { onBackgroundConnectionMinutes(it.roundToInt()) },
+                        Modifier.fillMaxWidth().semantics { contentDescription = label },
+                        valueRange = 0f..30f,
+                        steps = 29,
+                    )
+                    Text(
+                        stringResource(R.string.keep_connection_open_in_background_desc),
+                        style = SettingsType.detail,
+                    )
+                }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TailscaleStatusCard(
                     if (!NetworkSettings.tailscaleEnabled) "Off"

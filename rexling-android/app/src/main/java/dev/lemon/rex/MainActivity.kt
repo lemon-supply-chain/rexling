@@ -234,41 +234,40 @@ private fun RexApp(model: RexModel) {
     val homeState = rememberSaveableStateHolder()
     val captureNotice = rememberBackdropCapture(PortForwards.linkNotice != null)
     val networkConfigError by NetworkSettings.configurationError.collectAsState()
-    var networkAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var networkDenied by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingPermission by remember { mutableStateOf<Pair<() -> Unit, () -> Unit>?>(null) }
     val localNetwork =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            val action = networkAction
-            val denied = networkDenied
-            networkAction = null
-            networkDenied = null
-            if (granted) action?.invoke()
-            else {
-                denied?.invoke()
-                model.images.notice = context.getString(R.string.notice_local_network_upload)
-            }
+            val pending = pendingPermission
+            pendingPermission = null
+            LocalNetworkPermission.refresh(context)
+            if (granted) {
+                model.localNetworkPermissionGranted()
+                pending?.first?.invoke()
+            } else pending?.second?.invoke()
         }
     DisposableEffect(Unit) {
         onDispose {
-            networkDenied?.invoke()
-            networkAction = null
-            networkDenied = null
+            pendingPermission?.second?.invoke()
+            pendingPermission = null
+        }
+    }
+    val requestLocalNetwork: LocalNetworkRequest = { onGranted, onDenied ->
+        if (LocalNetworkPermission.available(context)) {
+            LocalNetworkPermission.refresh(context)
+            model.localNetworkPermissionGranted()
+            onGranted()
+        } else if (pendingPermission != null) {
+            onDenied()
+        } else {
+            pendingPermission = onGranted to onDenied
+            localNetwork.launch(LocalNetworkPermission.NAME)
         }
     }
     fun withUploadNetwork(action: () -> Unit, onDenied: () -> Unit = {}) {
-        if (
-            Build.VERSION.SDK_INT >= 37 &&
-                context.checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") !=
-                    android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            if (networkAction != null) {
-                onDenied()
-                return
-            }
-            networkAction = action
-            networkDenied = onDenied
-            localNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
-        } else action()
+        requestLocalNetwork(action) {
+            onDenied()
+            model.images.notice = context.getString(R.string.notice_local_network_upload)
+        }
     }
     val motion = LocalMotionEnabled.current
 
@@ -312,12 +311,16 @@ private fun RexApp(model: RexModel) {
                                     captureSheetBackdrop =
                                         overlays.anyModalOpen || model.activityVisible,
                                     onConnectHost = { server ->
-                                        model.connectServer(server.id, select = false)
+                                        model.connectServer(server.id, select = false) {
+                                            requestLocalNetwork({}, {})
+                                        }
                                     },
                                     onDisconnectHost = { server ->
                                         model.disconnectServer(server.id)
                                     },
-                                    onRetryHost = { server -> model.retryServer(server.id) },
+                                    onRetryHost = { server ->
+                                        model.retryServer(server.id) { requestLocalNetwork({}, {}) }
+                                    },
                                     onAddHost = overlays::openAddServer,
                                     onScanQr = { overlays.scanningQr = true },
                                     onEditHost = overlays::openEditServer,
@@ -361,6 +364,7 @@ private fun RexApp(model: RexModel) {
                                     client = client,
                                     overlays = overlays,
                                     workspaceHaze = appHaze,
+                                    requestLocalNetwork = requestLocalNetwork,
                                     runWithUploadNetwork = ::withUploadNetwork,
                                     onNavigateHome = model::showHome,
                                 )
@@ -381,6 +385,7 @@ private fun RexApp(model: RexModel) {
         model = model,
         overlays = overlays,
         hazeState = appHaze,
+        requestLocalNetwork = requestLocalNetwork,
         withUploadNetwork = { action -> withUploadNetwork(action) },
     )
     if (model.notificationNotice.isNotBlank())
@@ -411,6 +416,7 @@ private fun RexWorkspace(
     client: RexConnection,
     overlays: AppOverlayController,
     workspaceHaze: HazeState,
+    requestLocalNetwork: LocalNetworkRequest,
     runWithUploadNetwork: (() -> Unit, () -> Unit) -> Unit,
     onNavigateHome: () -> Unit,
 ) {
@@ -420,10 +426,16 @@ private fun RexWorkspace(
     val state by client.chromeState.collectAsState()
     val networkConfigError by NetworkSettings.configurationError.collectAsState()
     val connectionRequested = model.activeConnectionRequested
+    val localNetworkBlocked = model.needsLocalNetwork(model.activeServerId)
     val connectionPhase =
-        if (connectionRequested && state.phase in listOf("disconnected", "paused")) {
+        if (localNetworkBlocked) "local_network_permission"
+        else if (connectionRequested && state.phase in listOf("disconnected", "paused")) {
             if (client.hasScreen) "reconnecting" else "connecting"
         } else state.phase
+    fun retryConnection() {
+        if (localNetworkBlocked) requestLocalNetwork({}, {})
+        else model.retryServer(model.activeServerId)
+    }
     val navigation = client.navigationRequest
     val displayedSession = navigation.session ?: state.selectedSession
     val currentSessionKey = sessionKey(model.activeServerId, displayedSession)
@@ -1059,7 +1071,10 @@ private fun RexWorkspace(
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Button(
                                                 onClick = {
-                                                    connectionError = model.connect(endpoint)
+                                                    connectionError =
+                                                        model.connect(endpoint) {
+                                                            requestLocalNetwork({}, {})
+                                                        }
                                                 },
                                                 enabled = endpoint.isNotBlank(),
                                             ) {
@@ -1094,7 +1109,7 @@ private fun RexWorkspace(
                             ConnectionNotice(
                                 connectionPhase,
                                 model.networkAvailable,
-                                client::retryNow,
+                                ::retryConnection,
                                 configError = networkConfigError,
                             )
                         if (
@@ -1580,7 +1595,7 @@ private fun RexWorkspace(
                                     ConnectionNotice(
                                         connectionPhase,
                                         model.networkAvailable,
-                                        client::retryNow,
+                                        ::retryConnection,
                                         Modifier.align(Alignment.TopCenter).padding(8.dp),
                                         configError = networkConfigError,
                                     )

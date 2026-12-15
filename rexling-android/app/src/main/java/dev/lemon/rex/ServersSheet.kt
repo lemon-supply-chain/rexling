@@ -80,6 +80,7 @@ internal fun EmptyServerContent(onAdd: () -> Unit, onPreview: (() -> Unit)? = nu
 @Composable
 internal fun ServersSheet(
     model: RexModel,
+    requestLocalNetwork: LocalNetworkRequest = { _, denied -> denied() },
     hazeState: dev.chrisbanes.haze.HazeState? = null,
     onDismiss: () -> Unit,
 ) {
@@ -146,7 +147,12 @@ internal fun ServersSheet(
                     val source = activity[server.id]?.takeIf { it.connected }
                     ServerDrawerRow(
                         server,
-                        model.serverStatuses[server.id] ?: ServerStatus(),
+                        if (model.needsLocalNetwork(server.id))
+                            ServerStatus(
+                                "error",
+                                stringResource(R.string.allow_local_network_to_connect),
+                            )
+                        else model.serverStatuses[server.id] ?: ServerStatus(),
                         server.id == model.activeServerId,
                         unread =
                             source?.items?.any { it.notifiable && it.key !in source.seen } == true,
@@ -158,7 +164,7 @@ internal fun ServersSheet(
                         },
                         onSelect = {
                             onDismiss()
-                            model.connectServer(server.id)
+                            model.connectServer(server.id) { requestLocalNetwork({}, {}) }
                         },
                         onEdit = {
                             editing = server
@@ -177,6 +183,7 @@ internal fun ServersSheet(
             onClose = { editor = false },
             status = model.serverStatuses[server?.id] ?: ServerStatus(),
             onRemove = server?.let { profile -> { model.forgetServer(profile.id) } },
+            requestLocalNetwork = requestLocalNetwork,
             onSave = { label, endpoint, icon ->
                 model.saveServer(server?.id, label, endpoint, icon)
             },
@@ -380,6 +387,7 @@ internal fun ServerEditor(
     onClose: () -> Unit,
     status: ServerStatus = ServerStatus(),
     onRemove: (() -> Unit)? = null,
+    requestLocalNetwork: LocalNetworkRequest = { _, denied -> denied() },
     onSave: (String, String, ServerIcon) -> String?,
 ) {
     val networkStatus by NetworkSettings.status.collectAsStateWithLifecycle()
@@ -399,6 +407,7 @@ internal fun ServerEditor(
     var networkOpen by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    val permissionGranted by LocalNetworkPermission.granted.collectAsState()
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
     val colors = MaterialTheme.colorScheme
@@ -420,7 +429,15 @@ internal fun ServerEditor(
         remember(normalized, route, checkingKey, checkAllowed, tailnetConnected) {
             mutableStateOf<ServerUrlCheck>(ServerUrlCheck.Editing)
         }
-    LaunchedEffect(normalized, route, checkingKey, checkAllowed, tailnetConnected, reachable) {
+    LaunchedEffect(
+        normalized,
+        route,
+        checkingKey,
+        checkAllowed,
+        tailnetConnected,
+        reachable,
+        permissionGranted,
+    ) {
         if (normalized == null || !checkAllowed || reachable) return@LaunchedEffect
         urlCheck = ServerUrlCheck.Editing
         delay(700)
@@ -433,7 +450,9 @@ internal fun ServerEditor(
     }
     val urlState = if (reachable) ServerUrlCheck.Reachable(status.version) else urlCheck
 
-    fun save() {
+    val deniedLocalNetworkError = stringResource(R.string.allow_local_network_to_connect_period)
+
+    fun save(checkPermission: Boolean = true) {
         if (busy) return
         val profile = runCatching {
             ServerProfile.create(name, endpoint, icon = icon)
@@ -447,6 +466,22 @@ internal fun ServerEditor(
         busy = true
         error = null
         scope.launch {
+            if (
+                checkPermission &&
+                    NetworkSettings.requiresLocalNetworkPermission(profile.endpoint, requestedRoute)
+            ) {
+                requestLocalNetwork(
+                    {
+                        busy = false
+                        save(checkPermission = false)
+                    },
+                    {
+                        busy = false
+                        error = deniedLocalNetworkError
+                    },
+                )
+                return@launch
+            }
             val previousRoute = NetworkSettings.route(profile.endpoint)
             val previousKey = NetworkSettings.selectedKey(profile.endpoint)
             var committed = false
@@ -492,7 +527,7 @@ internal fun ServerEditor(
         dismissEnabled = !busy,
         headerActions = {
             Button(
-                ::save,
+                { save() },
                 enabled = endpoint.isNotBlank() && !busy,
                 modifier = Modifier.padding(end = 8.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
@@ -547,7 +582,9 @@ internal fun ServerEditor(
                 label = { Text(stringResource(R.string.server_url)) },
                 singleLine = true,
                 enabled = !busy,
-                isError = urlState is ServerUrlCheck.Error,
+                isError =
+                    urlState is ServerUrlCheck.Error ||
+                        urlState == ServerUrlCheck.SshHostKeyChanged,
                 textStyle = SettingsType.body.copy(fontFamily = MonoUi),
                 shape = shape,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -560,6 +597,17 @@ internal fun ServerEditor(
                 },
                 supportingText = { ServerUrlStatus(urlState) },
             )
+            if (urlState == ServerUrlCheck.LocalNetworkPermission) {
+                val localNetworkDenied = stringResource(R.string.local_network_access_denied)
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        requestLocalNetwork({ error = null }, { error = localNetworkDenied })
+                    },
+                ) {
+                    Text(stringResource(R.string.allow_local_network_access))
+                }
+            }
             if (normalized != null) {
                 Column {
                     ExposedDropdownMenuBox(routesOpen, { if (!busy) routesOpen = it }) {
@@ -696,6 +744,22 @@ private fun ServerUrlStatus(status: ServerUrlCheck) {
                             style = SettingsType.detail,
                         )
                     }
+                    ServerUrlCheck.VerifySshHost ->
+                        Text(
+                            stringResource(R.string.server_check_verify_ssh_fingerprint),
+                            style = SettingsType.detail,
+                        )
+                    ServerUrlCheck.SshHostKeyChanged ->
+                        Text(
+                            stringResource(R.string.server_check_ssh_host_key_changed),
+                            style = SettingsType.detail,
+                            color = colors.error,
+                        )
+                    ServerUrlCheck.LocalNetworkPermission ->
+                        Text(
+                            stringResource(R.string.server_check_local_network_needed),
+                            style = SettingsType.detail,
+                        )
                     is ServerUrlCheck.Error -> {
                         Box(
                             Modifier.size(14.dp).border(1.dp, colors.error, CircleShape),

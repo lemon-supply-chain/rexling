@@ -776,7 +776,7 @@ private fun HostHeaderRow(
     val dark = LocalTerminalPalette.current.dark
     val connected = host.status.connected
     val connecting = host.phase in listOf("connecting", "reconnecting")
-    val failed = host.phase == "error"
+    val failed = host.phase == "error" || host.phase == "local_network_permission"
     val dotColor =
         when {
             connected -> if (dark) Color(0xFF30D158) else Color(0xFF15803D)
@@ -886,6 +886,8 @@ private fun HostTelemetryAndNotices(
     val dark = LocalTerminalPalette.current.dark
     val errorText =
         when {
+            host.phase == "local_network_permission" ->
+                stringResource(R.string.connection_allow_local_network)
             host.phase == "error" ->
                 host.status.error.ifBlank { stringResource(R.string.status_failed) }
             host.phase in listOf("connecting", "reconnecting") && networkConfigError != null ->
@@ -915,7 +917,10 @@ private fun HostTelemetryAndNotices(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                stringResource(R.string.retry_now),
+                stringResource(
+                    if (host.phase == "local_network_permission") R.string.allow_access
+                    else R.string.retry_now,
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = scheme.onErrorContainer,
                 fontWeight = FontWeight.SemiBold,
