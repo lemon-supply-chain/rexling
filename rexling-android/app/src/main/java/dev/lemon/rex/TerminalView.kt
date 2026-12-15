@@ -161,6 +161,7 @@ class TerminalView(context: Context) : View(context) {
     }
     internal var onPaste: () -> Boolean = { false }
     var onInput: (String) -> Unit = {}
+    internal var onImeSubmit: (() -> Unit)? = null
     internal var onInputConnectionReady: () -> Unit = {}
     var onScroll: (Int) -> Unit = {}
     var onWheel: (Int, Int, Int, Int, Int) -> Unit = { lines, _, _, _, _ -> onScroll(lines) }
@@ -1800,14 +1801,26 @@ class TerminalView(context: Context) : View(context) {
                 }
 
                 private fun submit(text: String, cursor: Int) {
-                    val keys = TerminalInput.imeKeys(imeLine.edit(text, cursor), imeEnterSubmits)
+                    val edit = imeLine.edit(text, cursor)
+                    val keys = TerminalInput.imeKeys(edit, imeEnterSubmits)
                     if (keys.isNotEmpty()) {
                         deliveringImeInput = true
                         try {
-                            onInput(keys)
+                            val onSubmit = onImeSubmit.takeIf { imeEnterSubmits && edit == "\n" }
+                            if (onSubmit != null) onSubmit() else onInput(keys)
                         } finally {
                             deliveringImeInput = false
                         }
+                    }
+                }
+
+                private fun sendEnter() {
+                    pendingCommit = false
+                    val onSubmit = onImeSubmit
+                    if (onSubmit != null) onSubmit()
+                    else {
+                        flush()
+                        onInput("\r")
                     }
                 }
 
@@ -1934,6 +1947,10 @@ class TerminalView(context: Context) : View(context) {
                     if (!active()) return false
                     awake.activity()
                     refreshCursorBlink()
+                    if (imeEnterSubmits && text?.toString() == "\n") {
+                        sendEnter()
+                        return true
+                    }
                     if (text != null) {
                         super.commitText(text, newCursorPosition)
                         pendingCommit = true
@@ -2054,16 +2071,30 @@ class TerminalView(context: Context) : View(context) {
                         edited()
                         return true
                     }
+                    if (
+                        imeEnterSubmits &&
+                            event.hasNoModifiers() &&
+                            (event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                                event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+                    ) {
+                        awake.activity()
+                        refreshCursorBlink()
+                        sendEnter()
+                        return true
+                    }
                     if (editor.isNotEmpty()) flushComposingText(restartIme = false)
                     return onKeyDown(event.keyCode, event)
                 }
 
                 override fun performEditorAction(actionCode: Int): Boolean {
                     if (!active()) return false
-                    batchDepth = 0
-                    finishComposingText()
-                    flush()
-                    onInput("\r")
+                    if (imeEnterSubmits) sendEnter()
+                    else {
+                        batchDepth = 0
+                        finishComposingText()
+                        flush()
+                        onInput("\r")
+                    }
                     return true
                 }
             }

@@ -130,6 +130,13 @@
     <string name="keyboard_enter_sends">Keyboard Enter sends</string>
     <string name="keyboard_enter_sends_detail_on">Submits, like a hardware Enter. Hold toolbar Shift for a newline.</string>
     <string name="keyboard_enter_sends_detail_off">A newline. Programs such as Claude Code insert a line instead of submitting.</string>
+    <string name="adaptive_toolbar_enter">Adaptive toolbar Enter</string>
+    <string name="adaptive_toolbar_enter_detail">In Claude Code, Codex, OpenCode, and Pi, the toolbar offers the action your Android Enter key doesn’t.</string>
+    <string name="hide_keyboard_after_sending">Hide keyboard after sending</string>
+    <string name="hide_keyboard_after_sending_detail">After sending with the toolbar, or with Android Enter when Keyboard Enter sends is on.</string>
+    <string name="toolbar_enter_action_enter">Enter</string>
+    <string name="toolbar_enter_action_newline">Insert newline</string>
+    <string name="toolbar_enter_action_send">Send prompt</string>
     <string name="ctrl_shortcuts">Ctrl shortcuts</string>
     <string name="ctrl_shortcuts_detail">Open the ^ shortcut list with</string>
     <string name="ctrl_gesture_hold">Hold</string>

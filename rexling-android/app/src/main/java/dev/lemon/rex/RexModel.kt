@@ -18,6 +18,9 @@ import kotlinx.coroutines.launch
 
 internal val TerminalFontSizes = 8f..20f
 internal const val TerminalFontSizeStep = .5f
+internal const val HIDE_KEYBOARD_AFTER_SENDING = "keyboard_hide_after_sending"
+internal const val KEYBOARD_ENTER_SUBMITS = "keyboard_enter_submits"
+internal const val SEPARATE_SEND_AND_NEWLINE = "keyboard_separate_send_and_newline"
 
 class RexModel @JvmOverloads constructor(application: Application, preferenceName: String = "rex") :
     AndroidViewModel(application) {
@@ -569,12 +572,30 @@ class RexModel @JvmOverloads constructor(application: Application, preferenceNam
     }
 
     internal var enterSubmits by
-        mutableStateOf(preferences.getBoolean("keyboard_enter_submits", false))
+        mutableStateOf(preferences.getBoolean(KEYBOARD_ENTER_SUBMITS, false))
         private set
 
     internal fun changeEnterSubmits(value: Boolean) {
         enterSubmits = value
-        preferences.edit { putBoolean("keyboard_enter_submits", value) }
+        preferences.edit { putBoolean(KEYBOARD_ENTER_SUBMITS, value) }
+    }
+
+    internal var separateSendAndNewline by
+        mutableStateOf(preferences.getBoolean(SEPARATE_SEND_AND_NEWLINE, false))
+        private set
+
+    internal fun changeSeparateSendAndNewline(value: Boolean) {
+        separateSendAndNewline = value
+        preferences.edit { putBoolean(SEPARATE_SEND_AND_NEWLINE, value) }
+    }
+
+    internal var hideKeyboardAfterSending by
+        mutableStateOf(preferences.getBoolean(HIDE_KEYBOARD_AFTER_SENDING, false))
+        private set
+
+    internal fun changeHideKeyboardAfterSending(value: Boolean) {
+        hideKeyboardAfterSending = value
+        preferences.edit { putBoolean(HIDE_KEYBOARD_AFTER_SENDING, value) }
     }
 
     internal var terminalPadding by

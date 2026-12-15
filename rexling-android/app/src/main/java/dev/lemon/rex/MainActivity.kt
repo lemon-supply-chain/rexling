@@ -2329,6 +2329,17 @@ private fun WorkspaceBottomBar(
 ) {
     val navigation = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
     val toolbarCoversNavigation = !model.toolbarWithKeyboardOnly && !extendUnderNav
+    val enterAction =
+        ToolbarEnterAction.resolve(
+            model.separateSendAndNewline &&
+                !client.controlModifier &&
+                !client.altModifier &&
+                !client.shiftModifier,
+            model.enterSubmits,
+            state.programs[state.selectedBlock].takeUnless {
+                state.selectedBlock in state.cachedPrograms
+            },
+        )
     Column(
         Modifier.fillMaxWidth()
             .padding(top = workspaceBottomBarTopGap(roundedTop))
@@ -2379,6 +2390,8 @@ private fun WorkspaceBottomBar(
                     toolbarKeys = model.toolbarKeys,
                     controlItems = model.controlItems,
                     showTopDivider = sideTabs,
+                    enterAction = enterAction,
+                    onEnter = { client.toolbarEnter(it, keyTarget) },
                     onKeyboard = onKeyboard.takeUnless { sideTabs },
                 )
             }

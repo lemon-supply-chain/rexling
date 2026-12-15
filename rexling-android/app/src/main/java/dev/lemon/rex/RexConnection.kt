@@ -349,6 +349,9 @@ internal class RexConnection(
         val live =
             current.selectedBlock.ifBlank { if (current.phase == "preview") "preview" else "" }
         if (block != live) return false
+        view.onImeSubmit = {
+            if (boundView?.get() === view) sendInput(TerminalInput.key("enter"), submit = true)
+        }
         view.onSemanticCopy = { frame, col, row, output ->
             val active = state.value
             if (
@@ -444,7 +447,30 @@ internal class RexConnection(
         "$keyEpoch:$navigationSerial:${state.value.selectedSession}:${state.value.selectedBlock}"
 
     fun keyForTarget(name: String, target: String) {
-        if (target == keyTarget()) key(name)
+        if (target == keyTarget()) type(TerminalInput.key(name))
+    }
+
+    internal fun toolbarEnter(action: ToolbarEnterAction, target: String) {
+        if (target != keyTarget()) return
+        val current = state.value
+        // Recheck the foreground program before sending a key from the rendered toolbar.
+        val expected =
+            ToolbarEnterAction.resolve(
+                !controlModifier &&
+                    !altModifier &&
+                    !shiftModifier &&
+                    preferences.getBoolean(SEPARATE_SEND_AND_NEWLINE, false),
+                preferences.getBoolean(KEYBOARD_ENTER_SUBMITS, false),
+                current.programs[current.selectedBlock].takeUnless {
+                    current.selectedBlock in current.cachedPrograms
+                },
+            )
+        if (action != expected) return
+        when (action) {
+            ToolbarEnterAction.NEWLINE -> type("\n")
+            ToolbarEnterAction.ENTER,
+            ToolbarEnterAction.SEND -> sendInput(TerminalInput.key("enter"), submit = true)
+        }
     }
 
     /**
@@ -1499,6 +1525,7 @@ internal class RexConnection(
     }
 
     fun click(col: Int, row: Int, cw: Int, ch: Int) {
+        flushImeComposition()
         val current = state.value
         if (
             visible &&
@@ -1668,7 +1695,24 @@ internal class RexConnection(
         type(input)
     }
 
-    fun type(text: String) {
+    private fun flushImeComposition() {
+        val view = boundView?.get() ?: return
+        val control = controlModifier
+        val alt = altModifier
+        val shift = shiftState
+        resetModifiers()
+        try {
+            view.flushComposingText()
+        } finally {
+            controlModifier = control
+            altModifier = alt
+            shiftState = shift
+        }
+    }
+
+    fun type(text: String) = sendInput(text)
+
+    private fun sendInput(text: String, submit: Boolean = false) {
         if (
             !visible ||
                 !state.value.controlled ||
@@ -1678,20 +1722,29 @@ internal class RexConnection(
         )
             return
         boundView?.get()?.keyboardPan?.followCursor()
+        flushImeComposition()
         inputInteractionCount++
+        val hideKeyboard =
+            submit &&
+                !controlModifier &&
+                !altModifier &&
+                !shiftModifier &&
+                preferences.getBoolean(HIDE_KEYBOARD_AFTER_SENDING, false)
         val input = TerminalInput.modified(text, controlModifier, altModifier, shiftModifier)
         controlModifier = false
         altModifier = false
         shiftState = shiftState.consume()
         keyboardRequest = ""
-        command(
-            "input",
-            "text" to input,
-            "session" to state.value.selectedSession,
-            "block" to state.value.selectedBlock,
-            "navigationId" to state.value.navigationId,
-            "connectionEpoch" to state.value.connectionEpoch,
-        )
+        val sent =
+            command(
+                "input",
+                "text" to input,
+                "session" to state.value.selectedSession,
+                "block" to state.value.selectedBlock,
+                "navigationId" to state.value.navigationId,
+                "connectionEpoch" to state.value.connectionEpoch,
+            )
+        if (sent && hideKeyboard) boundView?.get()?.hideKeyboard()
     }
 
     fun scrollPrompt(direction: Int) {
@@ -1749,6 +1802,7 @@ internal class RexConnection(
 
     fun paste(text: String) {
         if (visible && state.value.controlled && !navigationRequest.pending) {
+            flushImeComposition()
             inputInteractionCount++
             command(
                 "paste",

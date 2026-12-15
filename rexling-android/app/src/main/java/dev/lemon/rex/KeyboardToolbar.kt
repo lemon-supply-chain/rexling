@@ -1,5 +1,37 @@
 package dev.lemon.rex
 
+import androidx.annotation.StringRes
+
+internal enum class ToolbarEnterAction(
+    val label: String,
+    @get:StringRes val labelRes: Int,
+    val icon: ChromeIcon,
+) {
+    ENTER("Enter", R.string.toolbar_enter_action_enter, ChromeIcon.ENTER),
+    NEWLINE("Insert newline", R.string.toolbar_enter_action_newline, ChromeIcon.ENTER),
+    SEND("Send prompt", R.string.toolbar_enter_action_send, ChromeIcon.SEND);
+
+    companion object {
+        fun resolve(
+            enabled: Boolean,
+            imeEnterSubmits: Boolean,
+            program: ProgramIdentity?,
+        ): ToolbarEnterAction {
+            if (!enabled || program == null || program.pending) return ENTER
+            val supported =
+                when (program.kind) {
+                    ProgramKind.CLAUDE,
+                    ProgramKind.CODEX -> true
+                    ProgramKind.TERMINAL ->
+                        program.executable == "pi" || program.executable == "opencode"
+                    else -> false
+                }
+            if (!supported) return ENTER
+            return if (imeEnterSubmits) NEWLINE else SEND
+        }
+    }
+}
+
 /** Stable preference IDs; terminal input behavior remains owned by KeyboardBar. */
 internal enum class ToolbarKey(
     val id: String,

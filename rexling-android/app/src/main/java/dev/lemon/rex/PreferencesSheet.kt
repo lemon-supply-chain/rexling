@@ -73,6 +73,10 @@ internal fun PreferencesSheet(
     onArrowJoystick: (Boolean) -> Unit = {},
     enterSubmits: Boolean = false,
     onEnterSubmits: (Boolean) -> Unit = {},
+    separateSendAndNewline: Boolean = false,
+    onSeparateSendAndNewline: (Boolean) -> Unit = {},
+    hideKeyboardAfterSending: Boolean = false,
+    onHideKeyboardAfterSending: (Boolean) -> Unit = {},
     toolbarWithKeyboardOnly: Boolean = false,
     onToolbarWithKeyboardOnly: (Boolean) -> Unit = {},
     toolbarSystemColors: Boolean = false,
@@ -287,6 +291,10 @@ internal fun PreferencesSheet(
                                 onToolbarSystemColors = onToolbarSystemColors,
                                 enterSubmits = enterSubmits,
                                 onEnterSubmits = onEnterSubmits,
+                                separateSendAndNewline = separateSendAndNewline,
+                                onSeparateSendAndNewline = onSeparateSendAndNewline,
+                                hideKeyboardAfterSending = hideKeyboardAfterSending,
+                                onHideKeyboardAfterSending = onHideKeyboardAfterSending,
                                 keyboardSuggestionsEnabled = keyboardSuggestionsEnabled,
                                 onKeyboardSuggestions = onKeyboardSuggestions,
                                 arrowJoystickEnabled = arrowJoystickEnabled,
@@ -555,6 +563,21 @@ internal fun PreferencesSheet(
                                         )
                                         CategoryDivider(withIcon = false)
                                         CleanSwitchRow(
+                                            label = stringResource(R.string.adaptive_toolbar_enter),
+                                            checked = separateSendAndNewline,
+                                            onChange = onSeparateSendAndNewline,
+                                        )
+                                        CategoryDivider(withIcon = false)
+                                        CleanSwitchRow(
+                                            label =
+                                                stringResource(
+                                                    R.string.hide_keyboard_after_sending,
+                                                ),
+                                            checked = hideKeyboardAfterSending,
+                                            onChange = onHideKeyboardAfterSending,
+                                        )
+                                        CategoryDivider(withIcon = false)
+                                        CleanSwitchRow(
                                             label = stringResource(R.string.keyboard_suggestions),
                                             checked = keyboardSuggestionsEnabled,
                                             onChange = onKeyboardSuggestions,
@@ -688,6 +711,10 @@ private fun SettingsSearchResults(
     onToolbarSystemColors: (Boolean) -> Unit,
     enterSubmits: Boolean,
     onEnterSubmits: (Boolean) -> Unit,
+    separateSendAndNewline: Boolean,
+    onSeparateSendAndNewline: (Boolean) -> Unit,
+    hideKeyboardAfterSending: Boolean,
+    onHideKeyboardAfterSending: (Boolean) -> Unit,
     keyboardSuggestionsEnabled: Boolean,
     onKeyboardSuggestions: (Boolean) -> Unit,
     arrowJoystickEnabled: Boolean,
@@ -728,6 +755,8 @@ private fun SettingsSearchResults(
     val autoHideToolbarLabel = stringResource(R.string.show_toolbar_only_with_keyboard)
     val toolbarColorsLabel = stringResource(R.string.toolbar_system_colors)
     val enterLabel = stringResource(R.string.keyboard_enter_sends)
+    val adaptiveEnterLabel = stringResource(R.string.adaptive_toolbar_enter)
+    val hideKeyboardLabel = stringResource(R.string.hide_keyboard_after_sending)
     val suggestionsLabel = stringResource(R.string.keyboard_suggestions)
     val joystickLabel = stringResource(R.string.use_joystick)
     val ctrlButtonsLabel = stringResource(R.string.ctrl_shortcut_buttons)
@@ -904,6 +933,28 @@ private fun SettingsSearchResults(
         add(
             SearchableSettingEntry("$enterLabel enter submit send 回车 发送") {
                 CleanSwitchRow(enterLabel, enterSubmits, onEnterSubmits)
+            },
+        )
+        add(
+            SearchableSettingEntry(
+                "$adaptiveEnterLabel adaptive enter newline send claude codex opencode pi 自适应 换行 发送",
+            ) {
+                CleanSwitchRow(
+                    adaptiveEnterLabel,
+                    separateSendAndNewline,
+                    onSeparateSendAndNewline,
+                )
+            },
+        )
+        add(
+            SearchableSettingEntry(
+                "$hideKeyboardLabel hide dismiss keyboard after sending 发送 收起 隐藏 键盘",
+            ) {
+                CleanSwitchRow(
+                    hideKeyboardLabel,
+                    hideKeyboardAfterSending,
+                    onHideKeyboardAfterSending,
+                )
             },
         )
         add(

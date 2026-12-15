@@ -130,6 +130,13 @@
     <string name="keyboard_enter_sends">键盘 Enter 键发送</string>
     <string name="keyboard_enter_sends_detail_on">直接提交，类似实体回车键。按住工具栏 Shift 可换行。</string>
     <string name="keyboard_enter_sends_detail_off">输入换行符。Claude Code 等多行程序会换行而非直接提交。</string>
+    <string name="adaptive_toolbar_enter">工具栏自适应 Enter</string>
+    <string name="adaptive_toolbar_enter_detail">在 Claude Code、Codex、OpenCode 与 Pi 中，工具栏显示与系统 Enter 互补的操作。</string>
+    <string name="hide_keyboard_after_sending">发送后隐藏键盘</string>
+    <string name="hide_keyboard_after_sending_detail">通过工具栏发送后，或在开启“键盘 Enter 键发送”时按系统 Enter 发送后隐藏。</string>
+    <string name="toolbar_enter_action_enter">回车</string>
+    <string name="toolbar_enter_action_newline">插入换行</string>
+    <string name="toolbar_enter_action_send">发送提示词</string>
     <string name="ctrl_shortcuts">Ctrl 快捷键</string>
     <string name="ctrl_shortcuts_detail">打开快捷键列表触发方式</string>
     <string name="ctrl_gesture_hold">长按</string>

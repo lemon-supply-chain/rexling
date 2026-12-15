@@ -119,6 +119,7 @@ internal enum class ChromeIcon {
     BACKSPACE,
     ARROWS,
     ENTER,
+    SEND,
     SETTINGS,
     PASTE,
     IMAGE,
@@ -522,6 +523,13 @@ internal fun ChromeSymbol(
                 line(20f, 12f, 4f, 12f)
                 line(4f, 12f, 9f, 7f)
                 line(4f, 12f, 9f, 17f)
+            }
+            ChromeIcon.SEND -> {
+                line(21f, 3f, 3f, 10f)
+                line(3f, 10f, 10f, 14f)
+                line(10f, 14f, 14f, 21f)
+                line(14f, 21f, 21f, 3f)
+                line(10f, 14f, 21f, 3f)
             }
             ChromeIcon.ESCAPE -> {
                 drawArc(
@@ -2165,6 +2173,8 @@ internal fun KeyboardBar(
     toolbarKeys: List<ToolbarKey> = ToolbarLayout.defaults,
     controlItems: List<ControlShortcut> = ControlShortcutConfig.defaults,
     showTopDivider: Boolean = true,
+    enterAction: ToolbarEnterAction = ToolbarEnterAction.ENTER,
+    onEnter: (ToolbarEnterAction) -> Unit = { onKey("enter") },
     onKeyboard: (() -> Unit)?,
 ) {
     val toolbar = ToolbarLayout.normalize(toolbarKeys)
@@ -2295,6 +2305,19 @@ internal fun KeyboardBar(
                                         ) {
                                             onPaste?.invoke()
                                         }
+                                    ToolbarKey.ENTER -> {
+                                        val enterLabel = stringResource(enterAction.labelRes)
+                                        DockKey(
+                                            enterLabel,
+                                            controlled,
+                                            description = enterLabel,
+                                            modifier = modifier,
+                                            icon = enterAction.icon,
+                                            readable = readable,
+                                        ) {
+                                            onEnter(enterAction)
+                                        }
+                                    }
                                     else ->
                                         DockKey(
                                             item.label,

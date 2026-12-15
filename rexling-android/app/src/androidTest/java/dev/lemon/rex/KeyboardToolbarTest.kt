@@ -12,6 +12,52 @@ class KeyboardToolbarTest {
     @get:Rule val ui = createComposeRule()
 
     @Test
+    fun complementaryActionReusesTheEnterSlot() {
+        var action by mutableStateOf(ToolbarEnterAction.ENTER)
+        val sent = mutableListOf<ToolbarEnterAction>()
+        ui.setContent {
+            RexTheme(false, ThemeCatalog.defaults[1]) {
+                KeyboardBar(
+                    true,
+                    true,
+                    false,
+                    false,
+                    false,
+                    true,
+                    {},
+                    {},
+                    {},
+                    {},
+                    {},
+                    {},
+                    toolbarKeys = listOf(ToolbarKey.ENTER),
+                    enterAction = action,
+                    onEnter = { sent += it },
+                    onKeyboard = null,
+                )
+            }
+        }
+        ui.onNodeWithContentDescription(appString(R.string.toolbar_enter_action_enter))
+            .performClick()
+        ui.runOnIdle { action = ToolbarEnterAction.NEWLINE }
+        ui.onNodeWithContentDescription(appString(R.string.toolbar_enter_action_newline))
+            .performClick()
+        ui.runOnIdle { action = ToolbarEnterAction.SEND }
+        ui.onNodeWithContentDescription(appString(R.string.toolbar_enter_action_send))
+            .performClick()
+        ui.runOnIdle {
+            assertEquals(
+                listOf(
+                    ToolbarEnterAction.ENTER,
+                    ToolbarEnterAction.NEWLINE,
+                    ToolbarEnterAction.SEND,
+                ),
+                sent,
+            )
+        }
+    }
+
+    @Test
     fun dragSortsRemovesAddsAndReplacesAtTheLimit() {
         var saved: List<ToolbarKey>? = null
         ui.setContent {
