@@ -685,8 +685,14 @@ private fun RexWorkspace(
                 })
             else -> null
         }
+    val linkServer = model.activeServer
+    var routeChoice by
+        remember(currentSessionKey, chosen, linkServer.endpoint) {
+            mutableStateOf<ForwardLink?>(null)
+        }
     val paneObscured =
-        menu ||
+        routeChoice != null ||
+            menu ||
             model.activityVisible ||
             picker.isNotEmpty() ||
             overlays.anyModalOpen ||
@@ -813,6 +819,48 @@ private fun RexWorkspace(
         activeFloating?.let { minimizeFloating(it.id) }
     }
     val liveBlock = state.selectedBlock.ifBlank { if (state.phase == "preview") "preview" else "" }
+    fun forwardLink(link: ForwardLink) {
+        if (!ready || chosen != liveBlock || displayedSession.isBlank()) {
+            PortForwards.linkNotice =
+                ForwardLinkNotice(
+                    "offline",
+                    context.getString(R.string.port_forwarding),
+                    error = context.getString(R.string.notice_wait_before_forward),
+                )
+            return
+        }
+        withUploadNetwork(
+            {
+                if (
+                    model.servers.any {
+                        it.id == linkServer.id && it.endpoint == linkServer.endpoint
+                    }
+                )
+                    PortForwards.openLink(context, linkServer, displayedSession, link)
+            },
+        )
+    }
+    fun openLinkRoute(link: ForwardLink, route: LinkRoute) {
+        when (route) {
+            LinkRoute.BROWSER -> PortForwards.openBrowser(context, link.original)
+            LinkRoute.FORWARD -> forwardLink(link)
+            LinkRoute.SERVER_LOCAL -> forwardLink(link.serverLocal())
+            LinkRoute.ASK -> routeChoice = link
+        }
+    }
+    routeChoice?.let { link ->
+        ForwardRouteDrawer(
+            link,
+            linkServer,
+            remembered = PortForwards.rememberedRoute(linkServer, link) != null,
+            onDismiss = { routeChoice = null },
+            onRoute = { route, remember ->
+                routeChoice = null
+                PortForwards.rememberRoute(linkServer, link, route.takeIf { remember })
+                openLinkRoute(link, route)
+            },
+        )
+    }
     fun closePaneTarget(block: BlockItem) =
         TerminalCloseTarget(
             state.selectedSession,
@@ -1369,9 +1417,13 @@ private fun RexWorkspace(
                                                     if (inCorner) showSinglePaneActions = true
                                                     inCorner
                                                 }
+                                        view.onForwardLink = { link ->
+                                            if (link.loopback) forwardLink(link)
+                                            else routeChoice = link
+                                        }
                                         view.onOpenLink = { url ->
                                             val remotePath = TerminalLinks.filePath(url)
-                                            val loopback = LoopbackLink.parse(url)
+                                            val link = ForwardLink.parse(url)
                                             if (remotePath != null) {
                                                 if (
                                                     ready &&
@@ -1391,37 +1443,17 @@ private fun RexWorkspace(
                                                         context.getString(
                                                             R.string.download_wait_pane_connect,
                                                         )
-                                            } else if (loopback == null)
+                                            } else if (link == null)
                                                 PortForwards.openBrowser(context, url)
-                                            else if (
-                                                ready &&
-                                                    chosen == liveBlock &&
-                                                    displayedSession.isNotBlank()
-                                            ) {
-                                                val sourceServer = model.activeServer
-                                                val sourceSession = displayedSession
-                                                withUploadNetwork(
-                                                    {
-                                                        if (
-                                                            model.servers.any {
-                                                                it.id == sourceServer.id &&
-                                                                    it.endpoint ==
-                                                                        sourceServer.endpoint
-                                                            }
-                                                        )
-                                                            PortForwards.openLink(
-                                                                context,
-                                                                sourceServer,
-                                                                sourceSession,
-                                                                loopback,
-                                                            )
-                                                    },
+                                            else
+                                                openLinkRoute(
+                                                    link,
+                                                    PortForwards.rememberedRoute(linkServer, link)
+                                                        ?: PortForwards.tapRoute(
+                                                            linkServer.endpoint,
+                                                            link,
+                                                        ),
                                                 )
-                                            } else
-                                                PortForwards.notice =
-                                                    context.getString(
-                                                        R.string.notice_wait_before_forward,
-                                                    )
                                         }
                                     }
                                     var terminalActivityToken by remember { mutableIntStateOf(0) }

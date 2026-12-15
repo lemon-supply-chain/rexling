@@ -100,6 +100,8 @@ internal enum class ChromeIcon {
     CHEVRON,
     SESSIONS,
     COPY,
+    LINK,
+    OPEN_EXTERNAL,
     MORE,
     ADD,
     KEYBOARD,
@@ -333,6 +335,40 @@ internal fun ChromeSymbol(
                 box(8f, 8f, 12f, 12f)
                 line(15f, 4f, 4f, 4f)
                 line(4f, 4f, 4f, 15f)
+            }
+            ChromeIcon.LINK -> {
+                drawLine(
+                    color,
+                    Offset(8f * u, 16f * u),
+                    Offset(16f * u, 8f * u),
+                    width,
+                    StrokeCap.Round,
+                )
+                drawPath(
+                    Path().apply {
+                        moveTo(9f * u, 8f * u)
+                        lineTo(13f * u, 4f * u)
+                        quadraticBezierTo(16f * u, 1f * u, 20f * u, 4f * u)
+                        quadraticBezierTo(23f * u, 8f * u, 20f * u, 11f * u)
+                        lineTo(16f * u, 15f * u)
+                        moveTo(8f * u, 9f * u)
+                        lineTo(4f * u, 13f * u)
+                        quadraticBezierTo(1f * u, 16f * u, 4f * u, 20f * u)
+                        quadraticBezierTo(8f * u, 23f * u, 11f * u, 20f * u)
+                        lineTo(15f * u, 16f * u)
+                    },
+                    color,
+                    style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+            }
+            ChromeIcon.OPEN_EXTERNAL -> {
+                line(19f, 12f, 19f, 20f)
+                line(19f, 20f, 4f, 20f)
+                line(4f, 20f, 4f, 5f)
+                line(4f, 5f, 12f, 5f)
+                line(11f, 13f, 21f, 3f)
+                line(15f, 3f, 21f, 3f)
+                line(21f, 3f, 21f, 9f)
             }
             ChromeIcon.PASTE -> {
                 box(6f, 5f, 14f, 16f)

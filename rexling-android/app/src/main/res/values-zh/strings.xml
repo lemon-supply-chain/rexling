@@ -381,7 +381,7 @@
     <string name="add_port_forward">添加端口转发</string>
     <string name="close_port_forwarding">关闭端口转发</string>
     <string name="running_forwards_format">所有服务器 · %d 个运行中</string>
-    <string name="tap_localhost_hint">在终端中点击 localhost 链接，或手动添加转发。</string>
+    <string name="tap_localhost_hint">在终端中点击 localhost 链接、长按网页链接并选择“通过 Rex 转发”，或手动添加转发。</string>
     <string name="remote_port">远程端口</string>
     <string name="phone_port">手机端口</string>
     <string name="same_as_remote">与远程端口一致</string>
@@ -949,4 +949,15 @@
     <string name="keep_connection_open_in_background_desc">离开应用后，Rexling 会在设定时长内保持服务器连接不断开，以加快重新打开的速度；关闭则立即断开。</string>
     <string name="background_keep_alive_one_minute">1 分钟</string>
     <string name="background_keep_alive_minutes_format">%1$d 分钟</string>
+    <string name="forward_via_rex">通过 Rex 转发</string>
+    <string name="forward_https_cert_warning">经转发打开的 HTTPS 可能会显示证书警告。</string>
+    <string name="a11y_copy_original_link">复制原始链接</string>
+    <string name="forward_via_server_format">通过 %1$s 转发</string>
+    <string name="forward_connect_to_format">连接到 %1$s</string>
+    <string name="forward_server_localhost">服务器本地环回</string>
+    <string name="forward_connect_localhost_format">连接到 %2$s 上的 127.0.0.1:%1$d</string>
+    <string name="forward_open_directly">直接打开</string>
+    <string name="forward_use_phone_network">使用手机当前网络</string>
+    <string name="forward_remember_for_format">为 %1$s 记住此选择</string>
+    <string name="forward_recommended">推荐</string>
 </resources>

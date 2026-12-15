@@ -106,7 +106,7 @@ class PortForwardTest {
                     context,
                     server,
                     session!!,
-                    LoopbackLink.parse("http://localhost:$remote/deep%2Fpath?q=a%20b#part")!!,
+                    ForwardLink.parse("http://localhost:$remote/deep%2Fpath?q=a%20b#part")!!,
                 )
                 id = PortForwards.linkNotice!!.id
             }
@@ -119,7 +119,7 @@ class PortForwardTest {
                     context,
                     server,
                     session!!,
-                    LoopbackLink.parse("http://localhost:$remote/another")!!,
+                    ForwardLink.parse("http://localhost:$remote/another")!!,
                 )
                 assertEquals(
                     1,
@@ -163,7 +163,7 @@ class PortForwardTest {
                         context,
                         server,
                         session!!,
-                        LoopbackLink.parse("http://localhost:$remote/")!!,
+                        ForwardLink.parse("http://localhost:$remote/")!!,
                     )
                     id = PortForwards.linkNotice!!.id
                 }

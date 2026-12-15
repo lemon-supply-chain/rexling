@@ -26,6 +26,7 @@ class TerminalLinkMenuTest {
     private var activations = 0
     private var input = 0
     private val url = "https://example.com/actual-target"
+    private var forwarded: ForwardLink? = null
 
     private fun fixture(link: Boolean = true) {
         ui.setContent {
@@ -43,6 +44,7 @@ class TerminalLinkMenuTest {
                         view = it
                         it.onActivate = { activations++ }
                         it.onInput = { input++ }
+                        it.onForwardLink = { link -> forwarded = link }
                         it.screen =
                             TerminalScreen(
                                 60,
@@ -149,6 +151,29 @@ class TerminalLinkMenuTest {
             assertTrue(view.selectedLinkAction(TerminalLinkAction.OPEN))
             assertEquals(Intent.ACTION_VIEW, intents.single().action)
             assertEquals(url, intents.single().dataString)
+        }
+    }
+
+    @Test
+    fun forwardUsesTheFrozenDestinationWithoutOpeningOrTyping() {
+        fixture()
+        ui.runOnIdle {
+            view.screen = view.screen!!.copy(cells = emptyList(), lines = List(4) { emptyList() })
+            assertTrue(view.selectedLinkAction(TerminalLinkAction.FORWARD))
+            assertEquals(ForwardLink.parse(url), forwarded)
+            assertTrue(intents.isEmpty())
+            assertNull(view.selectedText)
+            assertEquals(0, input)
+        }
+    }
+
+    @Test
+    fun forwardRejectsChangedPane() {
+        fixture()
+        ui.runOnIdle {
+            view.imageInputTarget = { "another pane" }
+            assertFalse(view.selectedLinkAction(TerminalLinkAction.FORWARD))
+            assertNull(forwarded)
         }
     }
 

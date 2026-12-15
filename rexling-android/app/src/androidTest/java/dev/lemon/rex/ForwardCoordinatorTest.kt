@@ -92,7 +92,7 @@ class ForwardCoordinatorTest {
                     context,
                     server,
                     "s2",
-                    LoopbackLink.parse("http://localhost:3000/path?q=1")!!,
+                    ForwardLink.parse("http://localhost:3000/path?q=1")!!,
                 )
                 assertEquals("Repeated taps reuse the live destination", count, context.sent.size)
                 assertEquals(1, PortForwards.items.count { it.endpoint == server.endpoint })
@@ -118,6 +118,88 @@ class ForwardCoordinatorTest {
                 PortForwards.items.addAll(original)
                 PortForwards.changePolicy(preference)
                 PortForwards.persist()
+            }
+        }
+    }
+
+    @Test
+    fun remoteWebLinkOpensThroughTheExistingPhonePort() {
+        instrumentation.runOnMainSync {
+            val context = Commands(instrumentation.targetContext)
+            val original = PortForwards.items.toList()
+            val server = ServerProfile.create("Gateway", "ssh://user@gateway")
+            val link = ForwardLink.parse("https://worker:8443/a%2Fb?q=a%20b#part")!!
+            try {
+                PortForwards.items.clear()
+                PortForwards.items +=
+                    PortForward(
+                        "remote",
+                        server.label,
+                        "Worker",
+                        8443,
+                        "active",
+                        "127.0.0.1:42000",
+                        serverId = server.id,
+                        endpoint = server.endpoint,
+                        session = "s1",
+                    )
+                PortForwards.openLink(context, server, "s2", link)
+                assertEquals(
+                    "https://127.0.0.1:42000/a%2Fb?q=a%20b#part",
+                    PortForwards.linkNotice!!.url,
+                )
+                assertTrue(context.sent.isEmpty())
+            } finally {
+                PortForwards.dismissLinkNotice()
+                PortForwards.items.clear()
+                PortForwards.items.addAll(original)
+                PortForwards.persist()
+            }
+        }
+    }
+
+    @Test
+    fun rememberedLinkRouteIsScopedToTheServerAndWebOrigin() {
+        instrumentation.runOnMainSync {
+            val context = instrumentation.targetContext
+            val server = ServerProfile.create("Gateway", "ssh://user@gateway")
+            val link = ForwardLink.parse("http://worker:8888/lab")!!
+            try {
+                assertNull(PortForwards.rememberedRoute(server, link))
+                PortForwards.rememberRoute(server, link, LinkRoute.SERVER_LOCAL)
+                assertEquals(
+                    LinkRoute.SERVER_LOCAL,
+                    PortForwards.rememberedRoute(
+                        server,
+                        ForwardLink.parse("http://WORKER:8888/another?query=1")!!,
+                    ),
+                )
+                assertNull(PortForwards.rememberedRoute(server.copy(id = "different"), link))
+                assertNull(
+                    PortForwards.rememberedRoute(
+                        server.copy(endpoint = "ssh://user@another"),
+                        link,
+                    ),
+                )
+                assertNull(
+                    PortForwards.rememberedRoute(
+                        server,
+                        ForwardLink.parse("https://worker:8888/lab")!!,
+                    ),
+                )
+                assertNull(
+                    PortForwards.rememberedRoute(
+                        server,
+                        ForwardLink.parse("http://worker:8889/lab")!!,
+                    ),
+                )
+                PortForwards.rememberRoute(server, link, null)
+                assertNull(PortForwards.rememberedRoute(server, link))
+                PortForwards.rememberRoute(server, link, LinkRoute.BROWSER)
+                PortForwards.forgetServer(context, server.id)
+                assertNull(PortForwards.rememberedRoute(server, link))
+            } finally {
+                PortForwards.rememberRoute(server, link, null)
             }
         }
     }

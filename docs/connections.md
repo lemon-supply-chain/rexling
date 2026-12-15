@@ -23,3 +23,13 @@ Leave Control server blank for Tailscale, or enter your Headscale server’s HTT
 With built-in Tailscale on, Rexling’s SSH and HTTPS connections use it. Use a tailnet short name, full DNS name, or IP address. Active peer routes are listed in Network settings and surfaced directly under each connected host on the Home screen as `Direct`, `Peer relay` or `DERP · <region>` (tap the badge to open Network details). Existing terminal connections reconnect after changing network settings; active uploads and forwards may need restarting.
 
 To sign out of built-in Tailscale, open Network settings and tap **Sign out** next to the connected status. Confirming sign-out de-registers the `rexling-android` node from your tailnet, removes local cached credentials, stops the background daemon node, and returns the status to Not set up. To switch back to using the phone's native network without signing out individual routes, choose Phone network in the server profile. No reverse forwarding or exit-node setup is included.
+
+## Open terminal links through Rex
+
+Tap a link such as `http://worker:8888/lab` and choose **Forward via [server name]**. The Rex server resolves and connects to `worker`, so the phone only needs to reach Rex. If the link names the Rex machine but the service listens only on that machine's loopback interface, choose **Server localhost**. **Open directly** sends the original link to the phone's browser.
+
+Localhost links forward automatically. Links on a nonstandard port that match the saved Rex server hostname also use the server's localhost. To choose another route or forward a web link on a standard port, long-press it and choose **Forward via Rex**.
+
+Use **Remember** to reuse the selected route for that host and port on the current Rex server. Long-press the link and choose **Forward via Rex** to change the route or uncheck **Remember**.
+
+The browser opens a phone-local address. Sites that require their original hostname for HTTPS certificates or virtual hosting may fail through a TCP forward.

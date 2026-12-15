@@ -381,7 +381,7 @@
     <string name="add_port_forward">Add port forward</string>
     <string name="close_port_forwarding">Close port forwarding</string>
     <string name="running_forwards_format">All servers · %d running</string>
-    <string name="tap_localhost_hint">Tap a localhost link in a terminal, or add a forward.</string>
+    <string name="tap_localhost_hint">Tap a localhost link, long-press a web link and choose Forward via Rex, or add a forward.</string>
     <string name="remote_port">Remote port</string>
     <string name="phone_port">Phone port</string>
     <string name="same_as_remote">Same as remote port</string>
@@ -956,4 +956,15 @@
     <string name="keep_connection_open_in_background_desc">Rexling keeps the server connection open for this long after you leave the app, so it reopens faster. Off closes it right away.</string>
     <string name="background_keep_alive_one_minute">1 minute</string>
     <string name="background_keep_alive_minutes_format">%1$d minutes</string>
+    <string name="forward_via_rex">Forward via Rex</string>
+    <string name="forward_https_cert_warning">Forwarded HTTPS may show a certificate warning.</string>
+    <string name="a11y_copy_original_link">Copy original link</string>
+    <string name="forward_via_server_format">Forward via %1$s</string>
+    <string name="forward_connect_to_format">Connect to %1$s</string>
+    <string name="forward_server_localhost">Server localhost</string>
+    <string name="forward_connect_localhost_format">Connect to 127.0.0.1:%1$d on %2$s</string>
+    <string name="forward_open_directly">Open directly</string>
+    <string name="forward_use_phone_network">Use this phone’s network</string>
+    <string name="forward_remember_for_format">Remember for %1$s</string>
+    <string name="forward_recommended">Recommended</string>
 </resources>
