@@ -187,7 +187,7 @@ data class ProgramIdentity(
                             vocabulary.mapping(name) != null
                     ) {
                         val resolved = ProgramIdentity(ProgramKind.TERMINAL, name, name)
-                        if (name in listOf("ruby", "perl")) {
+                        if (name in listOf("ruby", "perl", "curl")) {
                             if (runtime == null) runtime = resolved
                             continue
                         }

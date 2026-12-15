@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="400px" height="400px" viewBox="0 0 400 400" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <title>cmake</title>
+    <defs>
+        <path d="M375.405719,379 L12.0206276,379 L128.941506,279.70057 Z M389.763936,370.522542 L233.788429,307.660212 L206.641123,6.19319618 Z M210.786121,192.884734 L11,362.669958 L193.407679,0 Z M221.395094,302.473757 L139.960119,269.730357 L212.987067,207.770623 Z" id="path-1"></path>
+    </defs>
+    <g id="cmake" stroke="none" fill="none" xlink:href="#path-1" fill-rule="evenodd" stroke-width="1">
+        <g id="Layer_2" transform="translate(11, 0)" fill="#000000">
+            <g id="red_right" transform="translate(195.6411, 6.1932)">
+                <polygon id="Path" points="183.122813 364.329346 0 -1.1099993e-14 27.1473061 301.467016"></polygon>
+            </g>
+            <g id="green_bottom" transform="translate(1.0206, 279.7006)">
+                <polygon id="Path" points="363.385092 99.2994303 116.920879 0 -1.8962488e-14 99.2994303"></polygon>
+            </g>
+            <g id="blue_left">
+                <polygon id="Path" points="182.407679 0 0 362.669958 199.786121 192.884734"></polygon>
+            </g>
+            <g id="gray_center" transform="translate(128.9601, 207.7706)" opacity="0.25">
+                <polygon id="Path" points="73.0269478 0 0 61.959734 81.4349754 94.7031344"></polygon>
+            </g>
+        </g>
+    </g>
+</svg>

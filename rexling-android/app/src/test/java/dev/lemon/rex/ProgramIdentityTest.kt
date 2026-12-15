@@ -326,6 +326,12 @@ class ProgramIdentityTest {
                 "nu" to "nushell",
                 "mo" to "mole",
                 "mole" to "mole",
+                "curl" to "shell_curl",
+                "fzf" to "fzf",
+                "cmake" to "cmake",
+                "ansible" to "ansible",
+                "nuxt" to "nuxt",
+                "yarn" to "yarn",
             )
         for ((executable, tile) in programs) {
             val resolved =

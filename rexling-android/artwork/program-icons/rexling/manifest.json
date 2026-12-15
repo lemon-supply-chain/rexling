@@ -40,7 +40,8 @@
       "glyph": "node",
       "variants": {
         "bun": "bun",
-        "pnpm": "pnpm"
+        "pnpm": "pnpm",
+        "yarn": "yarn"
       },
       "colors": ["#A6CE91", "#6AA057", "#3C7138"]
     },
@@ -147,6 +148,12 @@
     "github-copilot": "copilot",
     "subl": "sublime",
     "sublime_text": "sublime",
-    "mo": "mole"
+    "mo": "mole",
+    "curl": "shell_curl",
+    "ansible-playbook": "ansible",
+    "ctest": "cmake",
+    "cpack": "cmake",
+    "nuxi": "nuxt",
+    "yarnpkg": "yarn"
   }
 }
